@@ -1,0 +1,322 @@
+/* GEO Player for Free4Talk: Geo Player's dark skin only (same colours, card, panels and buttons). */
+:root {
+  --bg: #0d0f13; --card: #1a1d24; --text: #e8e9ed; --muted: #8e95a2;
+  --line: #2a2e37; --hover: #232731; --hi: #8b93ff; --danger: #f87171;
+  --btn: #252933; --btn-hover: #2e333f; --border: #343a47;
+  --icon: #c5c9d2; --hi-bg: rgba(139,147,255,.14); --hi-border: rgba(139,147,255,.42);
+  --panel1: linear-gradient(180deg, #20242c 0%, #1d2028 100%); --panel1-border: #2b303a;
+  --panel2: linear-gradient(180deg, #16191f 0%, #13151a 100%); --panel2-border: #262a33;
+  --panel-btn: #2a2e38; --panel-btn-hover: #333845; --queue-hover: rgba(255,255,255,.04);
+  --page: linear-gradient(160deg, #13151a 0%, #08090b 100%);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; color: var(--text); background: var(--bg) var(--page) fixed;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: 6px;
+}
+/* Horizontal layout (default): video on the left, filling the height; title, controls and queue on the right.
+   Everything fits the app window, nothing scrolls except the queue. */
+.card {
+  height: calc(100vh - 12px); display: grid; grid-template-columns: minmax(130px, 1fr) auto var(--side); gap: 12px;
+  /* --side = the queue column; 38px = body padding + card border + card padding */
+  --side: clamp(290px, calc((100vw - 38px) * .29), 400px);
+  background: var(--card); border: 1px solid #252933; border-radius: 18px; padding: 12px; overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0,0,0,.4), 0 24px 60px rgba(0,0,0,.6);
+}
+/* Middle: video with its controls row right under it. --vw = the widest 16:9 video that still leaves room for the row;
+   the Listening column (1fr) takes all the width the video doesn't need, so there is no empty gap beside the video. */
+.stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+         gap: 8px; --vw: min(calc(100vw - 38px - 24px - 130px - var(--side)), calc((100vh - 100px) * 16 / 9)); width: var(--vw); }
+.side { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+
+button {
+  font: inherit; color: inherit; background: none; border: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 10px; transition: background .15s, color .15s, transform .1s;
+}
+button:disabled { opacity: .45; cursor: default; }
+button svg { width: 18px; height: 18px; flex: none; }
+.icon { width: 34px; height: 34px; color: var(--icon); background: var(--btn); border: 1px solid var(--border); }
+.icon:hover:not(:disabled) { background: var(--btn-hover); color: var(--text); }
+.btn { height: 34px; padding: 0 14px; background: var(--btn); border: 1px solid var(--border); font-weight: 600; }
+.btn:hover:not(:disabled) { background: var(--btn-hover); }
+
+/* Title row: the gear logo */
+.brand { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; }
+.brand h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; color: #f3f4f6; }
+.brand-txt { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.brand-tag { margin-top: 4px; font-size: 11.5px; font-weight: 500; color: #9ca3af; white-space: nowrap; }
+.brand-logo { position: relative; width: 38px; height: 38px; flex: none; border-radius: 9px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.brand-logo img, .video-empty .ev img { display: block; width: 100%; height: 100%; }
+
+/* Left column: who has the app open, one row per person; gold ring = host, indigo ring = DJ.
+   The host clicks someone to toggle DJ. (Narrow windows turn it into a row of chips, see the end of the file.) */
+.people { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 12px 8px; border-radius: 14px;
+          background: var(--panel2); border: 1px solid var(--panel2-border); }
+.people-head { display: flex; flex-direction: column; gap: 3px; padding: 0 6px 8px; font-size: 11.5px; font-weight: 700;
+               text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.people-hint { font-weight: 500; text-transform: none; letter-spacing: 0; line-height: 1.3; opacity: .85; }
+.people-hint:empty { display: none; }
+.people-row { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.person { flex: none; width: 100%; justify-content: flex-start; gap: 10px; padding: 6px 6px 8px; border: 1px solid transparent; cursor: default; }
+.people.can-edit .person:not(.me) { cursor: pointer; }
+.people.can-edit .person:not(.me):hover { background: var(--queue-hover); border-color: var(--border); }
+.person .av { position: relative; width: 34px; height: 34px; flex: none; }
+.person .av iframe { display: block; overflow: hidden; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--btn); pointer-events: none;
+                     transition: box-shadow .15s; }
+.person.host .av iframe { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px #fbbf24; }
+.person.dj .av iframe { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--hi); }
+.person .badge { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 1px 5px; border-radius: 999px;
+                 font-size: 8.5px; font-weight: 800; line-height: 1.35; letter-spacing: .05em; white-space: nowrap; }
+.person .badge:empty { display: none; }
+.person.host .badge { background: #fbbf24; color: #1a1d24; }
+.person.dj .badge { background: var(--hi); color: #fff; }
+.person .nm { flex: 1; min-width: 0; }
+.person .nm iframe { display: block; overflow: hidden; width: 100%; height: 18px; border: 0; pointer-events: none; }
+/* Free4Talk's name/avatar pages use the light scheme: match it, or Chrome paints the frame white behind our dark page */
+.person iframe { color-scheme: light; }
+
+.now { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+.meta { min-width: 0; flex: 1; }
+#title { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sub { color: var(--muted); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Video: YouTube's own visible player, 16:9 */
+.video { position: relative; width: var(--vw); aspect-ratio: 16 / 9; flex: none; border-radius: 12px; overflow: hidden;
+         background: radial-gradient(circle at 50% 45%, #1e2132 0%, #0c0d12 75%); box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.yt-shield { position: absolute; inset: 0; z-index: 1; cursor: pointer; }
+/* Our own cover while the video isn't playing: hides YouTube's title bar and big red button.
+   Clicks pass through it (to the shield, or to YouTube itself when the browser still needs that first tap). */
+.yt-poster { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+             background: #000 center / cover no-repeat; }
+.yt-poster::after { content: ''; position: absolute; inset: 0; background: rgba(8,9,11,.25); }
+.yt-poster span { position: relative; z-index: 1; width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center;
+                  justify-content: center; color: var(--card); background: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.yt-poster span svg { width: 28px; height: 28px; margin-left: 3px; }
+/* loading: a turning ring instead of the play button */
+.yt-poster.loading span { background: none; box-shadow: none; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff;
+                          animation: spin .8s linear infinite; }
+.yt-poster.loading span svg { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.yt-poster[hidden],
+.yt-shield[hidden], .tap-hint[hidden], .video-empty[hidden] { display: none; }
+.video-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.video-empty .ev { position: relative; width: 30%; max-width: 256px; aspect-ratio: 1; border-radius: 22%; overflow: hidden; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+/* "Join the party": until this person clicks the video once, the browser won't let it play sound.
+   The prompt is see-through to clicks: the click lands on YouTube's player underneath, which is what unlocks the sound. */
+.join { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 10px; background: rgba(8,9,11,.55); pointer-events: none; }
+.join[hidden] { display: none; }
+.join-btn { display: flex; align-items: center; gap: 10px; padding: 13px 26px 13px 20px; border-radius: 999px; color: #fff;
+            font-size: 18px; font-weight: 700; letter-spacing: -.01em; background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            box-shadow: 0 10px 30px rgba(99,102,241,.45), 0 0 0 1px rgba(255,255,255,.15) inset; animation: joinPulse 1.8s ease-in-out infinite; }
+.join-btn span { display: flex; width: 26px; height: 26px; border-radius: 50%; align-items: center; justify-content: center;
+                 background: rgba(255,255,255,.2); }
+.join-btn span svg { width: 14px; height: 14px; margin-left: 2px; }
+.join-sub { font-size: 12.5px; font-weight: 500; color: rgba(255,255,255,.8); text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+@keyframes joinPulse { 50% { transform: scale(1.04); box-shadow: 0 14px 40px rgba(99,102,241,.6), 0 0 0 1px rgba(255,255,255,.2) inset; } }
+
+/* Shown over the top of the video while this browser waits for one tap before it allows sound */
+.tap-hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 8px;
+            padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #fff; white-space: nowrap;
+            background: rgba(79,70,229,.85); box-shadow: 0 6px 20px rgba(0,0,0,.4); pointer-events: none; animation: pulse 1.6s ease-in-out infinite; }
+.tap-hint span { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
+@keyframes pulse { 50% { opacity: .7; } }
+
+/* Shaded sections: player controls (lighter) and queue (darker) */
+.panel { border-radius: 14px; padding: 14px; border: 1px solid; }
+/* Controls row under the video: prev / play / next | timeline | volume */
+.panel-player { background: var(--panel1); border-color: var(--panel1-border); width: var(--vw); flex: none;
+                display: flex; align-items: center; gap: 12px; padding: 6px 12px; }
+.panel-player .controls { display: contents; }
+.panel-player .center { order: 1; }
+.panel-player .seek { order: 2; flex: 1; min-width: 0; }
+.panel-player .votes { order: 3; }
+.panel-player .left { order: 4; }
+.panel-player .right { order: 5; display: flex; }
+/* Votes: heart / thumbs down with their counts */
+.votes { display: flex; align-items: center; gap: 4px; flex: none; }
+.vote { height: 28px; padding: 0 8px 0 7px; gap: 5px; border-radius: 14px; border: 1px solid var(--border); background: var(--panel-btn);
+        color: var(--icon); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.vote .vi { display: flex; } .vote svg { width: 15px; height: 15px; }
+.vote:hover:not(:disabled) { background: var(--panel-btn-hover); color: var(--text); }
+.vote:active:not(:disabled) .vi { transform: scale(1.3); }
+.vote.up.on { color: #ff5c7a; border-color: rgba(255,92,122,.45); background: rgba(255,92,122,.12); }
+.vote.up.on svg { fill: currentColor; }
+.vote.down.on { color: #8fb4ff; border-color: rgba(143,180,255,.45); background: rgba(143,180,255,.12); }
+.vote.down.on svg { fill: currentColor; fill-opacity: .35; }
+/* The burst over the video */
+.fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.fx .float { position: absolute; bottom: -50px; display: flex; opacity: 0; animation: floatUp 3s ease-out forwards; will-change: transform, opacity; }
+.fx .float svg { width: 100%; height: 100%; }
+.fx .heart { color: #ff4d6d; } .fx .heart svg { fill: #ff4d6d; stroke: #ffb3c1; stroke-width: 1.2; }
+.fx .thumb { color: #8fb4ff; } .fx .thumb svg { fill: rgba(143,180,255,.55); stroke: #cfe0ff; stroke-width: 1.4; }
+@keyframes floatUp {
+  0%   { opacity: 0; transform: translate(0, 0) scale(.5) rotate(0); }
+  12%  { opacity: 1; transform: translate(calc(var(--dx) * .2), -12%) scale(1.1) rotate(calc(var(--rot) * .3)); }
+  100% { opacity: 0; transform: translate(var(--dx), calc(-1 * var(--rise, 420px))) scale(.9) rotate(var(--rot)); }
+}
+@media (prefers-reduced-motion: reduce) { .fx .float { animation-duration: 1.2s !important; } }
+.panel-queue  { background: var(--panel2); border-color: var(--panel2-border); flex: 1; min-height: 150px; display: flex; flex-direction: column; }
+.panel .icon, .panel .skip, .panel .btn { background: var(--panel-btn); }
+.panel .icon:hover:not(:disabled), .panel .skip:hover:not(:disabled), .panel .btn:hover:not(:disabled) { background: var(--panel-btn-hover); }
+
+.seek { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seek span { width: 34px; flex: none; }
+#dur { text-align: right; }
+
+input[type=range] {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 4px; margin: 0;
+  border-radius: 4px; outline: none; cursor: pointer;
+  background: linear-gradient(to right, var(--hi) var(--p, 0%), var(--border) var(--p, 0%));
+}
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%;
+                                          background: var(--hi); opacity: 0; transition: opacity .15s; }
+input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--hi); opacity: 0; transition: opacity .15s; }
+input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::-webkit-slider-thumb { opacity: 1; }
+input[type=range]:hover::-moz-range-thumb, input[type=range]:focus-visible::-moz-range-thumb { opacity: 1; }
+input[type=range]:disabled { cursor: default; opacity: .5; }
+
+.controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; margin-top: 14px; }
+.controls .left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.controls .left input { width: 48px; max-width: 48px; }
+.controls .center { display: flex; align-items: center; gap: 6px; }
+.controls .left .icon, .controls .right .icon { width: 28px; height: 28px; border-radius: 8px; }
+.controls .left .icon svg, .controls .right .icon svg { width: 15px; height: 15px; }
+.icon.on { color: var(--hi); background: var(--hi-bg) !important; border-color: var(--hi-border); }
+
+/* Big video (a personal choice, saved per browser): the video takes the whole app window, the right column hides */
+@media (min-width: 641px) {
+  body.full .card { grid-template-columns: minmax(0, 1fr); }
+  body.full .side { display: none; }
+  /* Video fills the height on the right; the left column takes ALL the rest (no gap before the video):
+     the controls (stacked), then who's listening (avatars only), then the next song. 38px = body padding + card border + card padding. */
+  body.full .card { grid-template-columns: minmax(210px, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto; }
+  body.full .people { display: flex; grid-column: 1; grid-row: 2; }
+  /* Listening in big video: a grid of avatars; the name shows in a bubble on hover (placed by JS, position: fixed
+     so the scrolling list can't clip it) */
+  body.full .people-row { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px 6px; padding: 4px 2px 8px; }
+  body.full .person { width: auto; padding: 5px; border-radius: 50%; }
+  body.full .person .nm { position: fixed; z-index: 30; width: 150px; padding: 5px 9px; border-radius: 8px; background: #2a2f3a;
+                          border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,.5); visibility: hidden; pointer-events: none; }
+  body.full .person.tip .nm { visibility: visible; }
+  body.full .stage { display: contents; }
+  body.full .video { grid-column: 2; grid-row: 1 / -1; align-self: center; justify-self: end;
+                     width: min(calc(100vw - 38px - 12px - 210px), calc((100vh - 38px) * 16 / 9)); }
+  body.full .panel-player { grid-column: 1; grid-row: 1; margin-top: 34px; width: auto; flex-wrap: wrap; justify-content: space-between; row-gap: 10px; padding: 10px 12px; }
+  body.full .panel-player .seek { order: 0; flex-basis: 100%; }
+  body.full .panel-player .center { order: 1; flex-basis: 100%; justify-content: center; }
+  body.full .panel-player .left { order: 2; }
+  body.full .panel-player .votes { order: 3; margin-left: auto; }
+  body.full .panel-player .right { order: 4; }
+  /* "Minimize" sits in the top-left corner of the whole app window */
+  body.full #fullBtn { position: fixed; top: 14px; left: 14px; z-index: 20; width: auto; height: 30px; padding: 0 12px 0 9px;
+                       gap: 6px; font-size: 12.5px; font-weight: 600; }
+  body.full .up-next:not([hidden]) { display: block; grid-column: 1; grid-row: 3; }
+}
+.up-next { display: none; padding: 10px; border-radius: 14px; background: var(--panel1); border: 1px solid var(--panel1-border); min-width: 0; }
+.up-next.can-play { cursor: pointer; transition: background .15s, border-color .15s; }
+.up-next.can-play:hover { background: var(--panel-btn-hover); border-color: var(--hi-border); }
+.up-next-head { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.up-next-row { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; }
+.up-next .thumb { width: 64px; height: 36px; }
+#playBtn { width: 36px; height: 36px; border-radius: 50%; background: var(--text); color: var(--card); }
+#playBtn svg { width: 18px; height: 18px; }
+#playBtn:hover:not(:disabled) { transform: scale(1.05); }
+#playBtn:active:not(:disabled) { transform: scale(.96); }
+.skip { width: 28px; height: 28px; border-radius: 50%; color: var(--text); border: 1px solid var(--border); }
+
+/* Queue */
+.bar { display: flex; align-items: center; gap: 8px; }
+#urlInput { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px;
+            background: var(--panel-btn); color: var(--text); font: inherit; outline: none; transition: border-color .15s, box-shadow .15s; }
+#urlInput::placeholder { color: var(--muted); }
+#urlInput:focus { border-color: var(--hi); box-shadow: 0 0 0 3px rgba(99,102,241,.18); }
+#statusMsg { font-size: 12px; color: var(--muted); margin-top: 8px; }
+#statusMsg:empty { display: none; }
+#statusMsg.err { color: var(--danger); }
+
+#list { position: relative; list-style: none; margin: 10px 0 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; }
+#list:empty { display: none; }
+#list li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: pointer; user-select: none; }
+#list li:hover { background: var(--queue-hover); }
+#list li.active { color: var(--hi); font-weight: 600; background: var(--panel-btn); }
+.num { width: 18px; flex: none; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#list li.active .num { color: var(--hi); }
+.thumb { width: 48px; height: 27px; flex: none; border-radius: 6px; overflow: hidden; background: var(--btn); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.del { width: 26px; height: 26px; flex: none; border-radius: 8px; color: var(--muted); opacity: 0; }
+.del svg { width: 14px; height: 14px; }
+#list li:hover .del { opacity: 1; }
+#list.readonly li { cursor: default; }
+#list.readonly .del, #list.readonly .pn { display: none; }
+/* "Play next": shows on hover beside the ✕ */
+.pn { width: 26px; height: 26px; flex: none; border-radius: 8px; color: var(--muted); opacity: 0; }
+.pn svg { width: 15px; height: 15px; }
+#list li:hover .pn { opacity: 1; }
+.pn:hover { background: var(--hi-bg); color: var(--hi); }
+body.compact .pn { width: 22px; height: 22px; }
+body.compact .pn svg { width: 13px; height: 13px; }
+@media (hover: none) { .pn { opacity: 1; } }
+/* Compact list: personal toggle, smaller rows and titles so more songs fit */
+.compact-btn { width: 34px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.compact-btn svg { width: 16px; height: 16px; }
+.compact-btn.on { color: var(--hi); border-color: var(--hi); }
+body.compact #list li { gap: 8px; padding: 3px 6px; border-radius: 7px; font-size: 12.5px; }
+body.compact .num { width: 16px; font-size: 10.5px; }
+body.compact .thumb { width: 32px; height: 18px; border-radius: 4px; }
+body.compact .del { width: 22px; height: 22px; }
+body.compact .del svg { width: 12px; height: 12px; }
+body.compact #title { font-size: 14.5px; }
+body.compact #sub { font-size: 12px; }
+.del:hover { background: rgba(248,113,113,.12); color: var(--danger); }
+@media (hover: none) { .del { opacity: 1; } }
+/* Suggestions (above the queue) */
+.sugg { margin-top: 10px; padding: 8px; border-radius: 12px; border: 1px dashed var(--hi-border); background: rgba(139,147,255,.06); flex: none; }
+.sugg-head { padding: 0 4px 4px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--hi); }
+#suggList { list-style: none; margin: 0; padding: 0; max-height: 132px; overflow-y: auto; }
+#suggList li { display: flex; align-items: center; gap: 10px; padding: 5px 4px; border-radius: 8px; }
+#suggList li:hover { background: var(--queue-hover); }
+.by-me { flex: none; font-size: 11px; color: var(--muted); }
+.sg-ok, .sg-no { width: 26px; height: 26px; flex: none; border-radius: 8px; color: var(--muted); }
+.sg-ok svg, .sg-no svg { width: 14px; height: 14px; }
+.sg-ok { color: var(--hi); background: var(--hi-bg); }
+.sg-ok:hover { background: rgba(139,147,255,.25); color: #fff; }
+.sg-no:hover { background: rgba(248,113,113,.12); color: var(--danger); }
+
+.empty { margin-top: 12px; padding: 14px; text-align: center; color: var(--muted); font-size: 13px;
+         border: 1px dashed var(--border); border-radius: 10px; }
+.empty[hidden] { display: none; }
+
+.note { margin: 12px 2px 0; font-size: 12px; color: var(--muted); text-align: center; }
+.note:empty { display: none; }
+.note.warn { color: #fbbf24; }
+
+/* Narrow window only (e.g. Free4Talk's small floating window): stack everything in one column */
+@media (max-width: 640px) {
+  body { padding: 6px; }
+  .card { height: auto; display: flex; flex-direction: column; gap: 0; padding: 12px; border-radius: 14px; overflow: visible; }
+  .side { display: contents; }
+  .brand { order: 1; } .now { order: 2; } .stage { order: 4; margin-bottom: 12px; }
+  /* people: a horizontal row of chips under the title */
+  .people { order: 3; margin-bottom: 12px; padding: 0; background: none; border: 0; }
+  .people-head { flex-direction: row; align-items: baseline; padding: 0 0 6px; }
+  .people-hint { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .people-row { flex-direction: row; gap: 4px; overflow-x: auto; overflow-y: hidden; padding: 2px 0 4px; }
+  .person { width: 70px; flex-direction: column; justify-content: center; gap: 7px; padding: 7px 2px 5px; }
+  .person .nm { flex: none; width: 62px; }
+  .panel-queue { order: 5; flex: none; } .note { order: 6; }
+  .stage { --vw: 100%; width: auto; }
+  .panel-player { flex-wrap: wrap; justify-content: space-between; row-gap: 8px; }
+  .panel-player .seek { order: 0; flex-basis: 100%; }
+  .panel-player .right { display: none; }
+  .panel-player .votes { order: 2; }   /* big video needs the wide layout */
+  #list { flex: none; max-height: 40vh; }
+  .brand-tag { display: none; }
+}
+@media (max-width: 420px) { .controls .left input { display: none; } }

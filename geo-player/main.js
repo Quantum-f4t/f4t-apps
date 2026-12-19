@@ -1,0 +1,834 @@
+// GEO Player for Free4Talk: a shared YouTube queue everyone in the app hears together.
+// The OWNER's browser holds the queue and the timeline (which song, playing or paused, at what second).
+// Guests send actions to the owner; the owner applies them and broadcasts STATE.
+// Every copy (owner included) keeps its own YouTube player aligned with that timeline.
+// Volume and mute are local to each person.
+
+const f4t = window.Free4Talk();
+
+const S = {
+  me: { id: '', role: '' },
+  participants: [],
+  displayMode: 'NORMAL',
+  ready: false,
+  // Shared state. `pos` is the song position (seconds) at the moment this state was made.
+  // djs = participant ids the host allowed to change the music (the host always can).
+  // suggestions = songs proposed by people who aren't DJs, waiting for the host or a DJ: [{ k, id, title, by }]
+  game: { queue: [], cur: null, playing: false, pos: 0, seq: 1, djs: [], suggestions: [], version: 0 },
+};
+// Local anchor for the shared timeline: position `pos` was true at performance.now() === `at`.
+let tl = { pos: 0, at: performance.now() };
+
+const $ = sel => document.querySelector(sel);
+const isOwner = () => S.me.role === 'OWNER';
+const ownerId = () => {
+  const o = S.participants.find(p => p.role === 'OWNER');
+  return o ? o.id : isOwner() ? S.me.id : null;
+};
+const everyone = () => {
+  const list = S.participants.filter(p => p.id !== S.me.id);
+  return S.me.id ? [S.me, ...list] : list;
+};
+const others = () => everyone().map(p => p.id).filter(id => id !== S.me.id);
+const hostGone = () => S.ready && !isOwner() && !ownerId();
+
+const expected = () => (S.game.playing ? tl.pos + (performance.now() - tl.at) / 1000 : tl.pos);
+const curIndex = () => S.game.queue.findIndex(t => t.k === S.game.cur);
+const curItem = () => S.game.queue[curIndex()] || null;
+
+// ---- sending ----------------------------------------------------------------
+function sendTo(ids, data, protocol = 'TCP') {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(id => id && id !== S.me.id);
+  if (list.length) f4t.sendMessage(list, data, { protocol });
+}
+const snapshot = () => ({ ...S.game, pos: expected() });
+const broadcastState = () => sendTo(others(), { type: 'STATE', game: snapshot() });
+
+// ---- owner: apply actions ---------------------------------------------------
+const YT_ID = /^[\w-]{11}$/;
+function setTimeline(pos) { S.game.pos = Math.max(0, pos); tl = { pos: S.game.pos, at: performance.now() }; }
+function goTo(index) {
+  const t = S.game.queue[index];
+  if (!t) return false;
+  S.game.cur = t.k;
+  setTimeline(0);
+  return true;
+}
+function advance() {                       // next song, or stop at the end of the queue
+  if (!goTo(curIndex() + 1)) { S.game.playing = false; setTimeline(0); }
+}
+
+// Who may change the music: the host and the people the host made DJ.
+const CONTROL = new Set(['ADD', 'REMOVE', 'MOVE_NEXT', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT']);
+const suggs = () => (Array.isArray(S.game.suggestions) ? S.game.suggestions : []);
+const djs = () => (Array.isArray(S.game.djs) ? S.game.djs : []);
+const mayControl = id => (id === S.me.id && isOwner()) || djs().includes(id);
+const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || djs().includes(S.me.id));
+
+function applyAction(a, fromId) {
+  const g = S.game;
+  if (CONTROL.has(a.type) && !mayControl(fromId)) return;   // the owner checks every request
+  switch (a.type) {
+    case 'SUGGEST': {                        // anyone: max 3 waiting per person, no duplicates
+      const list = suggs();
+      if (!YT_ID.test(a.id) || list.length >= 30 || list.filter(x => x.by === fromId).length >= 3) return;
+      if (list.some(x => x.id === a.id) || g.queue.some(x => x.id === a.id)) return;
+      const title = typeof a.title === 'string' ? a.title.trim().slice(0, 150) : '';
+      g.suggestions = [...list, { k: g.seq++, id: a.id, title, by: fromId }];
+      break;
+    }
+    case 'ACCEPT': {                         // host or DJ: the suggestion joins the queue
+      const sg = suggs().find(x => x.k === a.k);
+      if (!sg) return;
+      g.suggestions = suggs().filter(x => x.k !== a.k);
+      g.queue.push({ k: sg.k, id: sg.id, title: sg.title });
+      if (g.cur === null) { g.cur = sg.k; g.playing = true; setTimeline(0); }
+      break;
+    }
+    case 'DISMISS': {                        // host, DJ, or the person who suggested it
+      const sg = suggs().find(x => x.k === a.k);
+      if (!sg || !(mayControl(fromId) || sg.by === fromId)) return;
+      g.suggestions = suggs().filter(x => x.k !== a.k);
+      break;
+    }
+    case 'SET_DJ': {                         // host only: let someone change the music, or stop them
+      if (fromId !== S.me.id || typeof a.id !== 'string' || a.id === S.me.id) return;
+      const list = djs().filter(x => x !== a.id);
+      if (a.on) list.push(a.id);
+      g.djs = list;
+      break;
+    }
+    case 'ADD': {
+      if (!YT_ID.test(a.id) || g.queue.length >= 200) return;
+      const title = typeof a.title === 'string' ? a.title.trim().slice(0, 150) : '';
+      g.queue.push({ k: g.seq++, id: a.id, title });
+      if (g.cur === null) { g.cur = g.queue[g.queue.length - 1].k; g.playing = true; setTimeline(0); }
+      break;
+    }
+    case 'REMOVE': {
+      const i = g.queue.findIndex(t => t.k === a.k);
+      if (i < 0) return;
+      const wasCur = g.queue[i].k === g.cur;
+      g.queue.splice(i, 1);
+      if (wasCur && !goTo(i)) { g.cur = null; g.playing = false; setTimeline(0); }
+      break;
+    }
+    case 'MOVE_NEXT': {                      // host or DJ: this song plays right after the current one
+      const i = g.queue.findIndex(t => t.k === a.k), c = curIndex();
+      if (i < 0 || i === c || i === c + 1) return;
+      const [t] = g.queue.splice(i, 1);
+      g.queue.splice(curIndex() + 1, 0, t);   // (no song playing: it goes first)
+      break;
+    }
+    case 'PLAY_KEY': {
+      const i = g.queue.findIndex(t => t.k === a.k);
+      if (i < 0) return;
+      goTo(i); g.playing = true;
+      break;
+    }
+    case 'PLAY': {
+      if (g.cur === null && !goTo(0)) return;
+      if (g.playing) return;
+      setTimeline(tl.pos); g.playing = true;
+      break;
+    }
+    case 'PAUSE': {
+      if (!g.playing) return;
+      setTimeline(expected()); g.playing = false;
+      break;
+    }
+    case 'SEEK': {
+      const p = Number(a.pos);
+      if (g.cur === null || !Number.isFinite(p) || p < 0) return;
+      setTimeline(p);
+      break;
+    }
+    case 'NEXT': if (!goTo(curIndex() + 1)) return; break;
+    case 'PREV': {
+      if (expected() > 5 || curIndex() <= 0) setTimeline(0);
+      else goTo(curIndex() - 1);
+      break;
+    }
+    case 'ENDED': {                          // someone's player reached the end of this song
+      if (a.k !== g.cur || (!a.bad && expected() < 3)) return;
+      advance();
+      break;
+    }
+    case 'VOTE': {                           // anyone: like (1), dislike (-1) or take back (0) a song in the queue
+      const t = g.queue.find(x => x.k === a.k), v = a.v;
+      if (!t || ![1, -1, 0].includes(v)) return;
+      const votes = t.v && typeof t.v === 'object' ? t.v : (t.v = {});
+      if ((votes[fromId] || 0) === v) return;
+      if (v) votes[fromId] = v; else delete votes[fromId];
+      if (v) { burst(v); sendTo(others(), { type: 'REACT', v }); }   // the animation, for everyone
+      break;
+    }
+    case 'TITLE': {                          // owner fills a missing title from its own player
+      const t = g.queue.find(x => x.k === a.k);
+      if (fromId !== S.me.id || !t || t.title || typeof a.title !== 'string') return;
+      t.title = a.title.slice(0, 150);
+      break;
+    }
+    default: return;
+  }
+  g.version += 1;
+  render();
+  syncPlayer(a.type === 'SEEK');
+  broadcastState();
+  saveQueue();
+}
+
+function act(action) {
+  if (!S.ready) return;
+  if (isOwner()) applyAction(action, S.me.id);
+  else if (ownerId()) sendTo(ownerId(), action);
+}
+
+// ---- Free4Talk events -------------------------------------------------------
+addEventListener('free4talk:me', e => { S.me = e.detail.data || S.me; render(); });
+
+let knownOwner = null;
+addEventListener('free4talk:participant-list', e => {
+  const prev = new Set(S.participants.map(p => p.id));
+  S.participants = e.detail.data || [];
+  // A new or reopened host starts its own version count: accept its next STATE whatever its number.
+  if (!isOwner() && ownerId() !== knownOwner) { knownOwner = ownerId(); S.game.version = -1; }
+  if (isOwner() && S.ready) {
+    const joined = S.participants.map(p => p.id).filter(id => id !== S.me.id && !prev.has(id));
+    if (joined.length) sendTo(joined, { type: 'STATE', game: snapshot() });
+  }
+  render();
+  syncPlayer();
+});
+
+addEventListener('free4talk:display-mode', e => { S.displayMode = e.detail.data; applyVolume(); render(); });
+
+addEventListener('free4talk:ready', () => {
+  S.ready = true;
+  if (isOwner()) {
+    // Host: bring back the last queue this browser saw, paused where it was (no surprise sound)
+    const saved = loadQueue();
+    if (saved && !S.game.queue.length) {
+      Object.assign(S.game, saved, { playing: false, djs: [], suggestions: [], version: S.game.version + 1 });
+      tl = { pos: saved.pos, at: performance.now() };
+      syncPlayer();
+    }
+    broadcastState();
+  }
+  else if (ownerId()) sendTo(ownerId(), { type: 'SYNC_REQUEST' });
+  render();
+});
+
+addEventListener('free4talk:message', e => {
+  const { from, data } = e.detail;
+  if (!data || typeof data !== 'object') return;
+  if (isOwner()) {
+    if (data.type === 'SYNC_REQUEST') sendTo(from, { type: 'STATE', game: snapshot() });
+    else applyAction(data, from);
+    return;
+  }
+  if (data.type === 'REACT' && from === ownerId()) { burst(data.v === -1 ? -1 : 1); return; }
+  if (data.type === 'STATE' && from === ownerId() && data.game && data.game.version >= S.game.version) {
+    const wasDj = djs().includes(S.me.id), before = expected(), sameSong = data.game.cur === S.game.cur;
+    S.game = data.game;
+    tl = { pos: Number(data.game.pos) || 0, at: performance.now() };
+    const isDj = djs().includes(S.me.id);
+    if (isDj !== wasDj) status(isDj ? 'You\'re a DJ now: you can add, remove and change songs.' : 'You\'re no longer a DJ.');
+    render();
+    syncPlayer(sameSong && Math.abs(expected() - before) > 1.5);
+    saveQueue();
+  }
+});
+
+// Owner re-anchors everyone now and then (keeps late drift and lost messages in check).
+setInterval(() => { if (isOwner() && S.ready && S.game.playing) broadcastState(); }, 15000);
+
+// ---- YouTube player ---------------------------------------------------------
+let bufSince = 0;
+// soundLocked: Free4Talk gives apps no autoplay permission, so the browser refuses sound until this person taps the
+// YouTube video once. Meanwhile we play it muted (allowed) so it stays in sync, and ask for that one tap.
+let soundLocked = false, unlockTried = null;
+// joined: this person clicked into the YouTube player at least once (what browsers require before sound).
+let joined = false, joinedAt = 0, prevSt = -1;
+function markJoined() {
+  // also runs on every later tap while the browser has muted it again (a new song, Brave re-blocking): unlock each time
+  if (joined && !soundLocked) return;
+  joined = true; joinedAt = performance.now(); soundLocked = false;
+  applyVolume();
+  if (ytReady && curItem() && S.game.playing && !hostGone()) cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
+  render();
+}
+// A click into the cross-origin YouTube frame moves focus out of our page: that's how we know it happened.
+addEventListener('blur', () => setTimeout(() => {
+  const a = document.activeElement;
+  if (a && a.tagName === 'IFRAME' && a.closest('#video')) markJoined();
+}, 0));
+let yt = null, ytReady = false, loadedId = null, lastCmd = 0, lastSeek = 0, notPlayingSince = 0, titleAsked = null;
+const YS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
+
+window.onYouTubeIframeAPIReady = () => {
+  yt = new YT.Player('ytFrame', {
+    width: '100%', height: '100%',
+    host: 'https://www.youtube-nocookie.com',
+    playerVars: { playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3, disablekb: 1, fs: 0 },
+    events: {
+      onReady: () => { ytReady = true; fitYt(); applyVolume(); syncPlayer(); },
+      onStateChange: onYtState,
+      onError: onYtError,
+    },
+  });
+};
+(() => {
+  const sc = document.createElement('script');
+  sc.src = 'https://www.youtube.com/iframe_api';
+  sc.onerror = () => note('YouTube could not be loaded. Check your connection and reopen the app.', true);
+  document.head.appendChild(sc);
+})();
+
+// No YouTube branding (same method as the desktop Geo Player): the iframe is much taller than the visible box and
+// shifted up, so the 16:9 picture fills the box while YouTube's title bar, logo, "More videos" and link buttons sit
+// above and below it, outside the clipped area. Taps on the picture still reach YouTube (needed for the sound tap).
+function fitYt() {
+  const box = $('#video'), f = box.querySelector('iframe');
+  if (!f) return;
+  const W = box.clientWidth, H = box.clientHeight, pad = H + 160;
+  Object.assign(f.style, { left: '0px', right: 'auto', bottom: 'auto', top: -pad + 'px', width: W + 'px', height: H + 2 * pad + 'px' });
+}
+new ResizeObserver(fitYt).observe(document.querySelector('#video'));
+
+const ytState = () => (ytReady && yt.getPlayerState ? yt.getPlayerState() : YS.UNSTARTED);
+function cmd(fn) { lastCmd = performance.now(); fn(); }
+
+// jumped = the shared timeline just moved on purpose (a seek): apply it now, skipping the anti-jitter wait.
+function syncPlayer(jumped = false) {
+  if (!ytReady) return;
+  const item = curItem();
+  const playing = S.game.playing && !hostGone();
+  if (!item) {
+    if (loadedId) { loadedId = null; cmd(() => yt.stopVideo()); }
+    return;
+  }
+  if (item.id !== loadedId) {
+    loadedId = item.id;
+    const opts = { videoId: item.id, startSeconds: Math.max(0, expected()) };
+    cmd(() => (playing ? yt.loadVideoById(opts) : yt.cueVideoById(opts)));
+    return;
+  }
+  const st = ytState(), now = performance.now();
+  if (playing) {
+    if (jumped && (st === YS.PLAYING || st === YS.BUFFERING || st === YS.PAUSED)) {
+      lastSeek = now; cmd(() => yt.seekTo(expected(), true));
+    } else if (st === YS.PLAYING) {
+      const drift = Math.abs(yt.getCurrentTime() - expected());
+      if (drift > 2 && now - lastSeek > 4000) { lastSeek = now; cmd(() => yt.seekTo(expected(), true)); }
+    } else if (st !== YS.BUFFERING && st !== YS.ENDED && now - lastCmd > 1500) {
+      cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
+    }
+  } else {
+    if (st === YS.PLAYING || st === YS.BUFFERING) cmd(() => yt.pauseVideo());
+    // seekTo on a cued/unstarted video would start it, so only adjust a paused one
+    else if (st === YS.PAUSED && Math.abs(yt.getCurrentTime() - expected()) > 1.5) cmd(() => yt.seekTo(expected(), true));
+  }
+}
+
+function onYtState(e) {
+  const st = e.data, item = curItem();
+  // The click that unlocks sound lands on YouTube's video, which toggles it (pauses a muted one, starts a stopped one):
+  // turn the sound on and carry on playing.
+  const prev = prevSt; prevSt = st;
+  const fromClick = performance.now() - lastCmd > 800;
+  if (S.game.playing && fromClick && ((st === YS.PAUSED && soundLocked) ||
+      (st === YS.PLAYING && !joined && !soundLocked && (prev === YS.UNSTARTED || prev === YS.CUED || prev === YS.PAUSED)))) {
+    markJoined();
+    return;
+  }
+  if (S.game.playing && st === YS.PAUSED && performance.now() - joinedAt < 1500) { cmd(() => yt.playVideo()); return; }
+  if (st === YS.PLAYING) {
+    // A tap on the video itself (allowed before the first play) starts the music for everyone.
+    if (!S.game.playing && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
+    if (isOwner() && item && !item.title && titleAsked !== item.k) {
+      const t = (yt.getVideoData && yt.getVideoData().title) || '';
+      titleAsked = item.k;
+      if (t) act({ type: 'TITLE', k: item.k, title: t });
+    }
+  }
+  if (st === YS.ENDED && item) act({ type: 'ENDED', k: item.k });
+  render();
+}
+
+function onYtError(e) {
+  const item = curItem();
+  const blocked = e.data === 101 || e.data === 150;
+  status(blocked ? 'This video\'s owner doesn\'t allow it to play outside YouTube. Skipping…' : 'This YouTube video can\'t be played. Skipping…', true);
+  if (item && isOwner()) setTimeout(() => act({ type: 'ENDED', k: item.k, bad: true }), 1500);
+}
+
+// ---- local volume -----------------------------------------------------------
+const VOL_KEY = 'geoPlayerF4T.vol', MUTE_KEY = 'geoPlayerF4T.muted';
+const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+let volume = Number(store.get(VOL_KEY) ?? 80), muted = store.get(MUTE_KEY) === '1';
+if (!Number.isFinite(volume)) volume = 80;
+
+// ---- saved queue: every copy keeps the last queue it saw, so the host gets it back after closing the app ----
+const SAVE_KEY = 'geoPlayerF4T.queue';
+function saveQueue() {
+  const g = S.game;
+  // an empty queue is saved only by the host (who emptied it); a guest joining an empty room keeps its own saved one
+  if (!S.ready || (!g.queue.length && !isOwner())) return;
+  store.set(SAVE_KEY, JSON.stringify({ queue: g.queue, cur: g.cur, seq: g.seq, pos: expected() }));
+}
+// votes on a song: { participantId: 1 | -1 }, saved with the queue so they are still there next time
+function cleanVotes(v) {
+  const out = {};
+  if (v && typeof v === 'object') Object.entries(v).slice(0, 100).forEach(([id, n]) => { if (n === 1 || n === -1) out[String(id).slice(0, 80)] = n; });
+  return out;
+}
+function loadQueue() {
+  try {
+    const d = JSON.parse(store.get(SAVE_KEY) || 'null');
+    if (!d || !Array.isArray(d.queue)) return null;
+    const queue = d.queue.filter(t => t && Number.isInteger(t.k) && YT_ID.test(t.id)).slice(0, 200)
+      .map(t => ({ k: t.k, id: t.id, title: typeof t.title === 'string' ? t.title.slice(0, 150) : '', v: cleanVotes(t.v) }));
+    if (!queue.length) return null;
+    const cur = queue.some(t => t.k === d.cur) ? d.cur : queue[0].k;
+    const seq = Math.max(Number(d.seq) || 0, ...queue.map(t => t.k + 1));
+    return { queue, cur, seq, pos: Math.max(0, Number(d.pos) || 0) };
+  } catch (e) { return null; }
+}
+setInterval(() => { if (S.game.playing) saveQueue(); }, 5000);   // keep the saved second fresh
+function applyVolume() {
+  $('#volBar').value = volume;
+  paintRange($('#volBar'), volume);
+  $('#muteBtn').innerHTML = muted || volume === 0 ? ICONS.mute : ICONS.vol;
+  if (!ytReady) return;
+  yt.setVolume(volume);
+  // Free4Talk rule: no sound while the app is minimized.
+  if (muted || volume === 0 || S.displayMode === 'MINIMIZED' || soundLocked) yt.mute(); else yt.unMute();
+}
+$('#volBar').addEventListener('input', e => {
+  volume = Number(e.target.value); muted = false;
+  store.set(VOL_KEY, volume); store.set(MUTE_KEY, '0');
+  applyVolume();
+});
+$('#muteBtn').addEventListener('click', () => {
+  muted = !muted;
+  if (!muted && volume === 0) volume = 60;
+  store.set(MUTE_KEY, muted ? '1' : '0'); store.set(VOL_KEY, volume);
+  applyVolume();
+});
+
+// ---- UI actions -------------------------------------------------------------
+function parseYt(text) {
+  const s = text.trim();
+  if (YT_ID.test(s)) return s;
+  const m = s.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+async function fetchTitle(id) {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 3500);
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`, { signal: ctl.signal });
+    clearTimeout(timer);
+    if (!r.ok) return '';
+    const j = await r.json();
+    return typeof j.title === 'string' ? j.title : '';
+  } catch (e) { return ''; }
+}
+async function addFromInput() {
+  const input = $('#urlInput');
+  const text = input.value;
+  if (!text.trim()) return;
+  const id = parseYt(text);
+  if (!id) {
+    status(/[?&]list=/.test(text) ? 'Playlist links aren\'t supported. Paste one video link.' : 'That doesn\'t look like a YouTube video link.', true);
+    return;
+  }
+  const suggest = !iCanControl();
+  if (S.game.queue.some(t => t.id === id) || suggs().some(t => t.id === id)) {
+    status(suggest ? 'That song is already in the queue or suggested.' : 'That song is already in the queue (or suggested: add it from Suggestions).', true);
+    return;
+  }
+  if (suggest && suggs().filter(t => t.by === S.me.id).length >= 3) { status('You already have 3 suggestions waiting.', true); return; }
+  input.value = '';
+  $('#addBtn').disabled = true;
+  status(suggest ? 'Suggesting…' : 'Adding…');
+  const title = await fetchTitle(id);
+  act({ type: suggest ? 'SUGGEST' : 'ADD', id, title });
+  status(suggest ? 'Suggested! The host or a DJ can add it to the queue.' : '');
+  render();
+}
+$('#addBtn').addEventListener('click', addFromInput);
+$('#urlInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addFromInput(); } });
+
+$('#playBtn').addEventListener('click', () => act({ type: S.game.playing ? 'PAUSE' : 'PLAY' }));
+$('#ytShield').addEventListener('click', () => { if (iCanControl()) act({ type: S.game.playing ? 'PAUSE' : 'PLAY' }); });
+$('#prevBtn').addEventListener('click', () => act({ type: 'PREV' }));
+$('#nextBtn').addEventListener('click', () => act({ type: 'NEXT' }));
+
+let seeking = false;
+const seekBar = $('#seekBar');
+const duration = () => (ytReady && yt.getDuration ? yt.getDuration() || 0 : 0);
+seekBar.addEventListener('input', () => {
+  seeking = true;
+  const p = seekBar.value / 1000;
+  paintRange(seekBar, p * 100);
+  $('#cur').textContent = fmt(p * duration());
+});
+seekBar.addEventListener('change', () => {
+  seeking = false;
+  const d = duration();
+  if (d) act({ type: 'SEEK', pos: (seekBar.value / 1000) * d });
+});
+
+// "Playing next" card (big video): the host or a DJ clicks it to play that song now
+$('#upNext').addEventListener('click', () => {
+  const i = curIndex(), next = i >= 0 ? S.game.queue[i + 1] : null;
+  if (next && iCanControl()) act({ type: 'PLAY_KEY', k: next.k });
+});
+$('#list').addEventListener('click', e => {
+  const li = e.target.closest('li');
+  if (!li || !iCanControl()) return;
+  const k = Number(li.dataset.k);
+  if (e.target.closest('.del')) act({ type: 'REMOVE', k });
+  else if (e.target.closest('.pn')) act({ type: 'MOVE_NEXT', k });
+  else if (k !== S.game.cur || !S.game.playing) act({ type: 'PLAY_KEY', k });
+});
+
+// ---- rendering --------------------------------------------------------------
+const stroke = (...d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d.map(p => `<path d="${p}"/>`).join('')}</svg>`;
+const ICONS = {
+  play: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.97-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="4.5" width="4" height="15" rx="1.2"/><rect fill="currentColor" x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>',
+  prev: '<svg viewBox="0 0 24 24"><rect fill="currentColor" x="5" y="5" width="2.2" height="14" rx="1"/><path fill="currentColor" d="M19 6.2v11.6a1 1 0 0 1-1.55.83L9.2 13.2a1.4 1.4 0 0 1 0-2.4l8.25-5.43A1 1 0 0 1 19 6.2z"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><rect fill="currentColor" x="16.8" y="5" width="2.2" height="14" rx="1"/><path fill="currentColor" d="M5 6.2v11.6a1 1 0 0 0 1.55.83l8.25-5.43a1.4 1.4 0 0 0 0-2.4L6.55 5.37A1 1 0 0 0 5 6.2z"/></svg>',
+  vol: stroke('M11 5 6 9H3v6h3l5 4V5z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'),
+  mute: stroke('M11 5 6 9H3v6h3l5 4V5z', 'M22 9l-6 6', 'M16 9l6 6'),
+  x: stroke('M18 6 6 18', 'M6 6l12 12'),
+  plus: stroke('M12 5v14', 'M5 12h14'),
+  expand: stroke('M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'),
+  playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 11h12M4 16h6"/><path d="M14.5 14v7l5.5-3.5z" fill="currentColor" stroke-linejoin="round"/></svg>',
+  shrink: stroke('M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7'),
+  heart: stroke('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z'),
+  thumbDown: stroke('M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9a2 2 0 0 0 2 2.3z', 'M17 2h2.7A2.3 2.3 0 0 1 22 4v7a2.3 2.3 0 0 1-2.3 2H17'),
+};
+$('#upBtn .vi').innerHTML = ICONS.heart;
+$('#downBtn .vi').innerHTML = ICONS.thumbDown;
+function voteFor(v) {
+  const item = curItem();
+  if (!item) return;
+  const mine = (item.v && item.v[S.me.id]) || 0;
+  act({ type: 'VOTE', k: item.k, v: mine === v ? 0 : v });   // clicking your vote again takes it back
+}
+$('#upBtn').addEventListener('click', () => voteFor(1));
+$('#downBtn').addEventListener('click', () => voteFor(-1));
+// Floating hearts (or thumbs down) over the video when someone votes
+function burst(v) {
+  const fx = $('#fx');
+  if (!fx || fx.childElementCount > 60) return;
+  fx.style.setProperty('--rise', fx.clientHeight * .85 + 'px');   // rise most of the video's height, whatever its size
+  for (let n = 0; n < 9; n++) {
+    const el = document.createElement('span');
+    el.className = 'float ' + (v > 0 ? 'heart' : 'thumb');
+    el.innerHTML = v > 0 ? ICONS.heart : ICONS.thumbDown;
+    const size = 22 + Math.random() * 22;
+    el.style.cssText = `left:${8 + Math.random() * 84}%;width:${size}px;height:${size}px;` +
+      `--dx:${(Math.random() * 80 - 40).toFixed(0)}px;--rot:${(Math.random() * 50 - 25).toFixed(0)}deg;` +
+      `animation-duration:${(2.2 + Math.random() * 1.4).toFixed(2)}s;animation-delay:${(Math.random() * .6).toFixed(2)}s`;
+    el.addEventListener('animationend', () => el.remove());
+    fx.append(el);
+  }
+}
+// Empty video area: the same sharp gear logo as the title (not the 48 px icon, which looks blurry when large)
+$('#videoEmpty').innerHTML = `<span class="ev">${document.querySelector('.brand-logo').innerHTML}</span>`;
+$('#posterPlay').innerHTML = ICONS.play;
+$('#joinIco').innerHTML = ICONS.play;
+// Big video: personal view setting, remembered in this browser
+const FULL_KEY = 'geoPlayerF4T.full';
+function applyFull(on) {
+  document.body.classList.toggle('full', on);
+  const b = $('#fullBtn');
+  b.innerHTML = on ? ICONS.shrink + '<span>Minimize</span>' : ICONS.expand;
+  b.classList.toggle('on', on);
+  b.title = on ? 'Regular view (only for you)' : 'Big video (only for you)';
+}
+applyFull(store.get(FULL_KEY) === '1');
+// Escape leaves the big video (works while this app has the keyboard focus, not while YouTube's frame has it)
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.body.classList.contains('full')) { store.set(FULL_KEY, '0'); applyFull(false); }
+});
+$('#fullBtn').addEventListener('click', () => {
+  const on = !document.body.classList.contains('full');
+  store.set(FULL_KEY, on ? '1' : '0');
+  applyFull(on);
+});
+// Compact list: personal view setting, remembered in this browser
+const COMPACT_KEY = 'geoPlayerF4T.compact';
+function applyCompact(on) {
+  document.body.classList.toggle('compact', on);
+  const b = $('#compactBtn');
+  b.classList.toggle('on', on);
+  b.title = on ? 'Regular list (only for you)' : 'Compact list (only for you)';
+}
+applyCompact(store.get(COMPACT_KEY) !== '0');   // compact is the default; only someone who switched it off gets the roomy list
+$('#compactBtn').addEventListener('click', () => {
+  const on = !document.body.classList.contains('compact');
+  store.set(COMPACT_KEY, on ? '1' : '0');
+  applyCompact(on);
+});
+$('#prevBtn').innerHTML = ICONS.prev;
+$('#nextBtn').innerHTML = ICONS.next;
+
+const fmt = s => {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
+};
+const paintRange = (el, pct) => el.style.setProperty('--p', `${Math.max(0, Math.min(100, pct))}%`);
+const titleOf = t => t.title || 'YouTube video';
+
+let statusTimer = null;
+function status(text, err = false) {
+  const el = $('#statusMsg');
+  el.textContent = text; el.classList.toggle('err', err);
+  clearTimeout(statusTimer);
+  if (text && err) statusTimer = setTimeout(() => { el.textContent = ''; }, 5000);
+}
+function note(text, warn = false) { const el = $('#note'); el.textContent = text; el.classList.toggle('warn', warn); }
+
+let rosterKey = '', listKey = '';
+function render() {
+  const g = S.game, item = curItem(), i = curIndex();
+  const canAct = iCanControl();
+  const playing = g.playing && !hostGone();
+  document.body.classList.toggle('is-playing', playing && ytState() === YS.PLAYING);
+
+  $('#title').textContent = item ? titleOf(item) : 'Nothing playing';
+  $('#sub').textContent = !S.ready ? 'Connecting…'
+    : hostGone() ? 'The host closed the app'
+    : item ? `Song ${i + 1} of ${g.queue.length} · ${playing ? 'Playing for everyone' : 'Paused'}`
+    : canAct ? 'Paste a YouTube link below to start' : 'Waiting for the host or a DJ to add a song';
+  $('#playBtn').innerHTML = playing ? ICONS.pause : ICONS.play;
+  $('#playBtn').disabled = !canAct || !g.queue.length;
+  $('#prevBtn').disabled = !canAct || !item;
+  $('#nextBtn').disabled = !canAct || i < 0 || i >= g.queue.length - 1;
+  const canType = S.ready && !!ownerId() && !hostGone();   // everyone can paste a link: DJs add, others suggest
+  $('#addBtn').disabled = !canType;
+  $('#addBtn').textContent = canAct ? 'Add' : 'Suggest';
+  $('#urlInput').disabled = !canType;
+  $('#urlInput').placeholder = canAct ? 'Paste a YouTube link…' : 'Suggest a song (YouTube link)…';
+  $('#list').classList.toggle('readonly', !canAct);
+  $('#emptyList').textContent = canAct ? 'The queue is empty. Paste a YouTube link above.' : 'The queue is empty. Suggest a song above.';
+  renderSuggestions(canAct);
+  $('#videoEmpty').hidden = !!item;
+  // Votes on the playing song
+  const votes = (item && item.v) || {}, vals = Object.values(votes), mine = votes[S.me.id] || 0;
+  $('#upN').textContent = vals.filter(n => n === 1).length;
+  $('#downN').textContent = vals.filter(n => n === -1).length;
+  $('#upBtn').classList.toggle('on', mine === 1);
+  $('#downBtn').classList.toggle('on', mine === -1);
+  $('#upBtn').disabled = $('#downBtn').disabled = !item || !S.ready || !ownerId() || hostGone();
+  $('#emptyList').hidden = g.queue.length > 0;
+  note(hostGone() ? 'The host closed the app. Ask them to reopen it to keep listening together.' : '', true);
+
+  // Queue: rebuild only when it changes
+  const lk = g.queue.map(t => t.k + ':' + t.title).join('|') + '#' + g.cur;
+  if (lk !== listKey) {
+    listKey = lk;
+    const ul = $('#list');
+    ul.textContent = '';
+    g.queue.forEach((t, n) => {
+      const li = document.createElement('li');
+      li.dataset.k = t.k;
+      if (t.k === g.cur) li.className = 'active';
+      const num = document.createElement('span'); num.className = 'num'; num.textContent = n + 1;
+      const th = document.createElement('span'); th.className = 'thumb';
+      const img = document.createElement('img'); img.loading = 'lazy'; img.alt = '';
+      img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img);
+      const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t); name.title = titleOf(t);
+      const del = document.createElement('button'); del.className = 'del'; del.title = 'Remove'; del.innerHTML = ICONS.x;
+      li.append(num, th, name);
+      const ci = g.queue.findIndex(x => x.k === g.cur);
+      if (n !== ci && n !== ci + 1) {           // not for the playing song, nor the one already next
+        const pn = document.createElement('button'); pn.className = 'pn'; pn.title = 'Play next'; pn.innerHTML = ICONS.playNext;
+        li.append(pn);
+      }
+      li.append(del);
+      ul.append(li);
+    });
+    // Keep the playing song visible inside the list only (scrollIntoView would scroll the whole page too)
+    const active = ul.querySelector('li.active');
+    if (active) {
+      const top = active.offsetTop, bottom = top + active.offsetHeight;
+      if (top < ul.scrollTop) ul.scrollTop = top;
+      else if (bottom > ul.scrollTop + ul.clientHeight) ul.scrollTop = bottom - ul.clientHeight;
+    }
+  }
+
+  // Big video view: "Playing next" card
+  const next = i >= 0 ? g.queue[i + 1] : null;
+  $('#upNext').hidden = !next;
+  $('#upNext').classList.toggle('can-play', canAct);
+  $('#upNext').title = canAct ? 'Play it now' : '';
+  if (next) {
+    const src = `https://i.ytimg.com/vi/${next.id}/mqdefault.jpg`;
+    if ($('#upNextImg').getAttribute('src') !== src) $('#upNextImg').src = src;
+    $('#upNextName').textContent = titleOf(next); $('#upNextName').title = titleOf(next);
+  }
+
+  renderPeople();
+}
+
+// Suggestions box (above the queue). Rebuilt only when it changes.
+let suggKey = '', suggSeen = 0;
+function renderSuggestions(canAct) {
+  const list = suggs();
+  $('#sugg').hidden = !list.length;
+  $('#suggHead').textContent = `Suggestions · ${list.length}` + (canAct ? '' : ' · the host or a DJ picks');
+  // tell the host / DJs when someone suggests a song
+  const others = list.filter(x => x.by !== S.me.id).length;
+  if (canAct && others > suggSeen) status('New song suggestion: add it with ＋');
+  suggSeen = others;
+  const key = list.map(x => x.k + ':' + x.title + ':' + x.by).join('|') + '#' + canAct + S.me.id;
+  if (key === suggKey) return;
+  suggKey = key;
+  const ul = $('#suggList');
+  ul.textContent = '';
+  list.forEach(t => {
+    const li = document.createElement('li'); li.dataset.k = t.k;
+    const th = document.createElement('span'); th.className = 'thumb';
+    const img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img);
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t); name.title = titleOf(t);
+    li.append(th, name);
+    if (t.by === S.me.id) { const me = document.createElement('span'); me.className = 'by-me'; me.textContent = 'yours'; li.append(me); }
+    if (canAct) {
+      const ok = document.createElement('button'); ok.className = 'sg-ok'; ok.title = 'Add to the queue'; ok.innerHTML = ICONS.plus; li.append(ok);
+    }
+    if (canAct || t.by === S.me.id) {
+      const no = document.createElement('button'); no.className = 'sg-no'; no.title = t.by === S.me.id && !canAct ? 'Take back' : 'Dismiss'; no.innerHTML = ICONS.x; li.append(no);
+    }
+    ul.append(li);
+  });
+}
+$('#suggList').addEventListener('click', e => {
+  const li = e.target.closest('li');
+  if (!li) return;
+  const k = Number(li.dataset.k);
+  if (e.target.closest('.sg-ok')) act({ type: 'ACCEPT', k });
+  else if (e.target.closest('.sg-no')) act({ type: 'DISMISS', k });
+});
+
+// Who is listening: one chip per person (Free4Talk avatar + name frames, rebuilt only when the roster changes).
+// The host clicks a chip to make that person a DJ, or to take it back.
+function renderPeople() {
+  // Host always first, then you, then everyone else (in the order they joined)
+  const hostId = ownerId();
+  const people = everyone().slice().sort((a, b) => (b.id === hostId) - (a.id === hostId) || (b.id === S.me.id) - (a.id === S.me.id));
+  const rk = people.map(p => p.id + p.role).join(',');
+  const row = $('#peopleRow');
+  if (rk !== rosterKey) {
+    rosterKey = rk;
+    row.textContent = '';
+    people.forEach(p => {
+      const chip = document.createElement('button');
+      chip.className = 'person'; chip.dataset.id = p.id;
+      const av = document.createElement('span'); av.className = 'av';
+      const avf = f4t.createClientIframe('avatar', p.id, { width: '34px', height: '34px' });
+      avf.setAttribute('scrolling', 'no'); av.append(avf);
+      const badge = document.createElement('span'); badge.className = 'badge'; av.append(badge);
+      const nm = document.createElement('span'); nm.className = 'nm';
+      nm.append(f4t.createClientIframe('name', p.id, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12.5px', fontWeight: '500', color: '#c5c9d2', whiteSpace: 'nowrap',
+                                                         overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' }));
+      nm.firstChild.setAttribute('scrolling', 'no');
+      chip.append(av, nm);
+      // Big video shows avatars only: the name appears in a bubble just above the avatar on hover
+      chip.addEventListener('mouseenter', () => {
+        if (!document.body.classList.contains('full')) return;
+        const r = av.getBoundingClientRect();
+        nm.style.left = Math.max(6, Math.min(innerWidth - 156, r.left + r.width / 2 - 75)) + 'px';
+        nm.style.top = Math.max(6, r.top - 36) + 'px';
+        chip.classList.add('tip');
+      });
+      chip.addEventListener('mouseleave', () => chip.classList.remove('tip'));
+      row.append(chip);
+    });
+  }
+  const host = ownerId(), list = djs(), editable = isOwner() && S.ready;
+  $('#people').classList.toggle('can-edit', editable);
+  row.querySelectorAll('.person').forEach(chip => {
+    const id = chip.dataset.id, isHost = id === host, isDj = !isHost && list.includes(id), me = id === S.me.id;
+    chip.classList.toggle('host', isHost); chip.classList.toggle('dj', isDj); chip.classList.toggle('me', me);
+    chip.querySelector('.badge').textContent = isHost ? 'HOST' : isDj ? 'DJ' : '';
+    chip.title = (me ? 'You' : '') + (isHost ? (me ? ' · ' : '') + 'Host' : isDj ? (me ? ' · ' : '') + 'DJ: can change the music' : '')
+      + (editable && !me ? (isDj ? '\nClick to stop them changing the music' : 'Click to let them change the music (DJ)') : '');
+  });
+  $('#peopleCount').textContent = `Listening · ${people.length}`;
+  $('#peopleHint').textContent = !S.ready ? '' : isOwner() ? (people.length > 1 ? 'Click someone to make them DJ' : '')
+    : list.includes(S.me.id) ? 'You\'re a DJ' : 'Host & DJs change the music';
+}
+$('#peopleRow').addEventListener('click', e => {
+  const chip = e.target.closest('.person');
+  if (!chip || !isOwner() || chip.dataset.id === S.me.id) return;
+  act({ type: 'SET_DJ', id: chip.dataset.id, on: !djs().includes(chip.dataset.id) });
+});
+
+// Timeline + blocked-autoplay check, twice a second (no per-frame work)
+setInterval(() => {
+  syncPlayer();
+  const item = curItem(), d = duration();
+  const st = ytState(), now = performance.now();
+  if (!seeking) {
+    const p = item ? (st === YS.PLAYING || st === YS.PAUSED ? yt.getCurrentTime() : expected()) : 0;
+    $('#cur').textContent = fmt(p);
+    $('#dur').textContent = fmt(d);
+    seekBar.value = d ? Math.round((p / d) * 1000) : 0;
+    paintRange(seekBar, d ? (p / d) * 100 : 0);
+  }
+  seekBar.disabled = !d || !iCanControl();
+
+  // The browser may refuse to start sound until this person taps the video once.
+  // Until then the video itself takes taps (no shield) and a hint is shown.
+  const shouldPlay = item && S.game.playing && !hostGone();
+  if (shouldPlay && st !== YS.PLAYING && st !== YS.BUFFERING) { if (!notPlayingSince) notPlayingSince = now; }
+  else notPlayingSince = 0;
+  // Refused to start with sound: start it muted instead (browsers allow that), in sync, and ask for one tap.
+  if (!soundLocked && notPlayingSince && now - notPlayingSince > 1500 && ytReady) {
+    soundLocked = true;
+    yt.mute();
+    cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
+  }
+  // A slow-loading new song looks like a block. Someone who already joined has the browser's permission, so once the
+  // muted copy plays, try the sound once per song: if the browser really refuses, it pauses and we lock again (hint stays).
+  if (soundLocked && joined && st === YS.PLAYING && unlockTried !== loadedId && now - lastCmd > 800) {
+    unlockTried = loadedId; soundLocked = false; applyVolume(); render();
+  }
+  const blocked = !!notPlayingSince && now - notPlayingSince > 4000;   // even muted play failed
+  const askTap = !!item && (soundLocked || blocked);
+  // A click into YouTube's player leaves it focused (works even when our page never had focus, unlike 'blur')
+  const fe = document.activeElement;
+  if (!joined && fe && fe.tagName === 'IFRAME' && fe.closest('#video')) markJoined();
+  // Browsers that already play with sound (no block) don't need the prompt
+  if (!joined && st === YS.PLAYING && !soundLocked && !muted && volume > 0 && S.displayMode !== 'MINIMIZED' && !yt.isMuted()) joined = true;
+  $('#joinBox').hidden = joined || !ytReady;
+  $('#tapHint').hidden = !joined || !askTap;   // joined but this browser still refuses: the small hint
+  // while waiting for that tap, taps must reach YouTube's video itself (no shield over it)
+  $('#ytShield').hidden = !item || !joined || askTap || st === YS.CUED || st === YS.UNSTARTED;
+  // Our cover (thumbnail + play button) whenever the video isn't actually playing
+  const poster = $('#ytPoster');
+  // While loading (after a seek, a new song, a slow connection) YouTube shows its title and "More videos": cover that too,
+  // but only after half a second so short hiccups don't flash.
+  if (st === YS.BUFFERING) { if (!bufSince) bufSince = now; } else bufSince = 0;
+  const loading = !!bufSince && now - bufSince > 500;
+  poster.hidden = !item || st === YS.PLAYING || (st === YS.BUFFERING && !loading);
+  poster.classList.toggle('loading', loading);
+  if (item && poster.dataset.id !== item.id) {
+    poster.dataset.id = item.id;
+    poster.style.backgroundImage = `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
+  }
+  document.body.classList.toggle('is-playing', !!shouldPlay && st === YS.PLAYING);
+}, 500);
+
+applyVolume();
+f4t.sendReady();
+render();
