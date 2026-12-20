@@ -229,6 +229,22 @@ input[type=range]:disabled { cursor: default; opacity: .5; }
 #volBar:hover { filter: brightness(1.2); }
 #volBar::-webkit-slider-thumb { opacity: 0 !important; width: 4px; height: 13px; }
 #volBar::-moz-range-thumb { opacity: 0 !important; width: 4px; height: 13px; }
+/* Phones (no hover, or very narrow): the sound button opens a vertical volume slider above it; a 2nd tap mutes;
+   it closes 2 s after the last change (main.js, vol-open). The wedge is vertical: thin at the bottom, wide at the top. */
+.vol-pop { display: contents; }
+.controls .left { position: relative; }
+body.vol-touch .vol-pop { display: none; position: absolute; left: -6px; bottom: calc(100% + 10px); z-index: 30;
+  padding: 14px 12px; border-radius: 14px; background: rgba(22,24,30,.96); border: 1px solid #2c313c;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+body.vol-touch.vol-open .vol-pop { display: block; animation: volIn .15s ease-out; }
+@keyframes volIn { from { opacity: 0; transform: translateY(6px); } }
+body.vol-touch .controls .left #volBar { display: block; writing-mode: vertical-lr; direction: rtl;
+  width: 26px; max-width: 26px; height: 130px; flex: none; touch-action: none;
+  clip-path: polygon(0 0, 100% 0, 60% 100%, 40% 100%);
+  background: linear-gradient(to top, var(--hi) var(--p, 0%), #474d5a var(--p, 0%)); }
+body.vol-touch #volBar::-webkit-slider-thumb { width: 26px; height: 6px; }
+body.vol-touch #volBar::-moz-range-thumb { width: 26px; height: 6px; }
+body.vol-touch.vol-open #muteBtn { color: var(--hi); }
 .controls .center { display: flex; align-items: center; gap: 6px; }
 .controls .left .icon, .controls .right .icon { width: 28px; height: 28px; border-radius: 8px; }
 .controls .left .icon svg, .controls .right .icon svg { width: 15px; height: 15px; }

@@ -6,7 +6,7 @@
 <!-- Free4Talk loads apps with referrerpolicy="no-referrer"; YouTube needs to know which site embeds it (Error 153 otherwise). -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>GEO Player</title>
-<link rel="stylesheet" href="./style.css?v=20261220h">
+<link rel="stylesheet" href="./style.css?v=20261220i">
 </head>
 <body>
 <main class="card">
@@ -47,7 +47,10 @@
     <div class="controls">
       <div class="left">
         <button class="icon" id="muteBtn" title="Mute (only for you)"></button>
-        <input type="range" id="volBar" min="0" max="100" value="80" aria-label="Volume (only for you)">
+        <!-- phones: a vertical pop-up slider over the sound button (body.vol-touch); elsewhere inline (display: contents) -->
+        <div class="vol-pop" id="volPop">
+          <input type="range" id="volBar" min="0" max="100" value="80" aria-label="Volume (only for you)">
+        </div>
       </div>
       <div class="center">
         <button class="skip" id="prevBtn" title="Previous"></button>
@@ -109,8 +112,8 @@
     <div class="up-next-row"><span class="thumb"><img id="upNextImg" alt=""></span><span class="name" id="upNextName"></span></div>
   </section>
 </main>
-<script src="./free4talk.js?v=20261220h"></script>
-<script src="./main.js?v=20261220h"></script>
-<script src="./stats.js?v=20261220h"></script>
+<script src="./free4talk.js?v=20261220i"></script>
+<script src="./main.js?v=20261220i"></script>
+<script src="./stats.js?v=20261220i"></script>
 </body>
 </html>

@@ -658,12 +658,28 @@ function applyVolume() {
   // Free4Talk rule: no sound while the app is minimized.
   if (muted || volume === 0 || S.displayMode === 'MINIMIZED' || soundLocked) yt.mute(); else yt.unMute();
 }
+// Phones (no hover, or a very narrow window): 1st tap on the sound button opens a vertical slider above it, a 2nd tap
+// (while it's open) mutes / unmutes; it closes 2 s after the last change, or on a tap elsewhere.
+const volTouch = matchMedia('(hover: none), (max-width: 420px)');
+let volTimer = 0;
+const volOpen = () => document.body.classList.contains('vol-open');
+function volClose() { clearTimeout(volTimer); document.body.classList.remove('vol-open'); }
+function volLater(ms = 2000) { clearTimeout(volTimer); volTimer = setTimeout(volClose, ms); }
+function syncVolMode() { document.body.classList.toggle('vol-touch', volTouch.matches); if (!volTouch.matches) volClose(); }
+volTouch.addEventListener('change', syncVolMode);
+syncVolMode();
+document.addEventListener('pointerdown', e => { if (volOpen() && !e.target.closest('.controls .left')) volClose(); });
+$('#volBar').addEventListener('pointerdown', () => clearTimeout(volTimer));   // never closes under the finger
+['pointerup', 'pointercancel'].forEach(ev => $('#volBar').addEventListener(ev, () => { if (volOpen()) volLater(); }));
 $('#volBar').addEventListener('input', e => {
   volume = Number(e.target.value); muted = false;
   store.set(VOL_KEY, volume); store.set(MUTE_KEY, '0');
   applyVolume();
+  if (volOpen()) volLater();
 });
 $('#muteBtn').addEventListener('click', () => {
+  if (volTouch.matches && !volOpen()) { document.body.classList.add('vol-open'); volLater(3000); return; }
+  if (volOpen()) volLater();
   muted = !muted;
   if (!muted && volume === 0) volume = 60;
   store.set(MUTE_KEY, muted ? '1' : '0'); store.set(VOL_KEY, volume);
