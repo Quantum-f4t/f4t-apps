@@ -89,7 +89,7 @@ button svg { width: 18px; height: 18px; flex: none; }
          background: radial-gradient(circle at 50% 45%, #1e2132 0%, #0c0d12 75%); box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .yt-shield { position: absolute; inset: 0; z-index: 1; cursor: pointer; }
-/* Our own cover while the video isn't playing: hides YouTube's title bar and big red button.
+/* Our thumbnail before YouTube has loaded the song (never covers YouTube's own player).
    Clicks pass through it (to the shield, or to YouTube itself when the browser still needs that first tap). */
 .yt-poster { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
              background: #000 center / cover no-repeat; }

@@ -244,7 +244,6 @@ addEventListener('free4talk:message', e => {
 setInterval(() => { if (isOwner() && S.ready && S.game.playing) broadcastState(); }, 15000);
 
 // ---- YouTube player ---------------------------------------------------------
-let bufSince = 0;
 // soundLocked: Free4Talk gives apps no autoplay permission, so the browser refuses sound until this person taps the
 // YouTube video once. Meanwhile we play it muted (allowed) so it stays in sync, and ask for that one tap.
 let soundLocked = false, unlockTried = null;
@@ -285,14 +284,11 @@ window.onYouTubeIframeAPIReady = () => {
   document.head.appendChild(sc);
 })();
 
-// No YouTube branding (same method as the desktop Geo Player): the iframe is much taller than the visible box and
-// shifted up, so the 16:9 picture fills the box while YouTube's title bar, logo, "More videos" and link buttons sit
-// above and below it, outside the clipped area. Taps on the picture still reach YouTube (needed for the sound tap).
+// YouTube's player fills the box as is: its title bar, logo and other branding stay visible (YouTube API terms,
+// required for publishing in the Free4Talk store). This only clears any old inline sizing.
 function fitYt() {
-  const box = $('#video'), f = box.querySelector('iframe');
-  if (!f) return;
-  const W = box.clientWidth, H = box.clientHeight, pad = H + 160;
-  Object.assign(f.style, { left: '0px', right: 'auto', bottom: 'auto', top: -pad + 'px', width: W + 'px', height: H + 2 * pad + 'px' });
+  const f = $('#video').querySelector('iframe');
+  if (f) f.removeAttribute('style');
 }
 new ResizeObserver(fitYt).observe(document.querySelector('#video'));
 
@@ -814,14 +810,9 @@ setInterval(() => {
   $('#tapHint').hidden = !joined || !askTap;   // joined but this browser still refuses: the small hint
   // while waiting for that tap, taps must reach YouTube's video itself (no shield over it)
   $('#ytShield').hidden = !item || !joined || askTap || st === YS.CUED || st === YS.UNSTARTED;
-  // Our cover (thumbnail + play button) whenever the video isn't actually playing
+  // Our thumbnail only before YouTube has loaded the song; never over YouTube's own player (its branding stays visible)
   const poster = $('#ytPoster');
-  // While loading (after a seek, a new song, a slow connection) YouTube shows its title and "More videos": cover that too,
-  // but only after half a second so short hiccups don't flash.
-  if (st === YS.BUFFERING) { if (!bufSince) bufSince = now; } else bufSince = 0;
-  const loading = !!bufSince && now - bufSince > 500;
-  poster.hidden = !item || st === YS.PLAYING || (st === YS.BUFFERING && !loading);
-  poster.classList.toggle('loading', loading);
+  poster.hidden = !item || st !== YS.UNSTARTED;
   if (item && poster.dataset.id !== item.id) {
     poster.dataset.id = item.id;
     poster.style.backgroundImage = `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
