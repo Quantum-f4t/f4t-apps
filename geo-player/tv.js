@@ -201,7 +201,7 @@ async function loadDir() {
 function buildCats() {
   const box = $('#tvCats'); box.textContent = '';
   if (!tvDir) return;
-  ['All', ...tvDir.cats].forEach(c => {
+  ['All', 'MyTV', ...tvDir.cats].forEach(c => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'tv-cat' + (c === tvCat ? ' on' : ''); b.textContent = c;
     b.addEventListener('click', () => { tvCat = c; buildCats(); buildList(); });
     box.append(b);
@@ -215,29 +215,68 @@ function logoImg(src, name) {
   img.onerror = () => { img.remove(); fb(); };
   w.append(img); return w;
 }
+// ---- MyTV: everyone's own channels (pasted https links, usually .m3u8), saved in this browser only ----
+// Shown after "All", before News. Picking one (host / co-host) plays it for everyone like any channel.
+const MYTV_KEY = 'geoPlayerF4T.myTv';
+const isLink = v => /^https?:\/\/\S+$/i.test(v.trim());
+function myTv() {
+  try { const a = JSON.parse(store.get(MYTV_KEY) || '[]'); return Array.isArray(a) ? a.filter(c => c && typeof c.n === 'string' && httpsUrl(c.u)).slice(0, 50) : []; }
+  catch (e) { return []; }
+}
+const saveMyTv = list => store.set(MYTV_KEY, JSON.stringify(list.slice(0, 50)));
+function addMyTv() {
+  const url = $('#tvSearch').value.trim();
+  if (!httpsUrl(url)) { status('Only https:// links can play here (http:// is blocked by the browser).', true); return; }
+  const list = myTv();
+  let name = $('#tvAddName').value.trim().slice(0, 60);
+  if (!name) { try { name = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { name = 'My channel'; } }
+  if (!list.some(c => c.u === url)) list.unshift({ n: name, u: url });
+  saveMyTv(list);
+  $('#tvSearch').value = ''; $('#tvAddName').value = '';
+  tvCat = 'MyTV'; buildCats(); buildList();
+  if (iCanControl()) { act({ type: 'CHANNEL', ch: { n: name, k: 'MyTV', l: '', u: [url] } }); status(`“${name}” saved to MyTV and on for everyone.`); }
+  else status(`“${name}” saved to your MyTV. Only the host and co‑hosts can put it on for everyone.`);
+}
+$('#tvAddBtn').addEventListener('click', addMyTv);
+$('#tvAddName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addMyTv(); } });
 function buildList() {
   const ul = $('#tvList'); ul.textContent = '';
   if (!tvDir) return;
-  const q = $('#tvSearch').value.trim().toLowerCase();
+  const raw = $('#tvSearch').value.trim(), link = isLink(raw);
+  // a pasted link: offer "Add to MyTV" (with a name) instead of searching
+  $('#tvAdd').hidden = !link;
+  if (link && !$('#tvAddName').value) $('#tvAddName').placeholder = 'Name it (optional)';
+  const q = link ? '' : raw.toLowerCase();
   const cur = tvCh();
-  const rows = tvDir.ch.filter(c => (tvCat === 'All' || c[1] === tvCat) && (!q || c[0].toLowerCase().includes(q)));
+  const mine = myTv().map(c => [c.n, 'MyTV', '', [c.u], true]);
+  const pool = tvCat === 'MyTV' ? mine : tvCat === 'All' ? [...mine, ...tvDir.ch] : tvDir.ch.filter(c => c[1] === tvCat);
+  const rows = pool.filter(c => !q || c[0].toLowerCase().includes(q));
   rows.forEach(c => {
-    const li = document.createElement('li'); li.className = 'tv-row';
+    const li = document.createElement('li'); li.className = 'tv-row' + (c[4] ? ' mine' : '');
     if (cur && cur.n === c[0] && cur.u[0] === c[3][0]) li.classList.add('on');
     const nm = document.createElement('span'); nm.className = 'tv-name'; nm.textContent = c[0];
-    li.title = c[0] + ' · ' + c[1];
+    li.title = c[4] ? c[0] + ' · MyTV · ' + c[3][0] : c[0] + ' · ' + c[1];
     li.append(logoImg(c[2], c[0]), nm);
+    if (c[4]) {   // remove from MyTV
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'tv-del'; del.innerHTML = ICONS.x; del.title = 'Remove from MyTV';
+      del.addEventListener('click', e => { e.stopPropagation(); saveMyTv(myTv().filter(x => x.u !== c[3][0])); buildList(); });
+      li.append(del);
+    }
     li.addEventListener('click', () => {
       if (!iCanControl()) { status('Only the host and co‑hosts change the channel.'); return; }
       act({ type: 'CHANNEL', ch: { n: c[0], k: c[1], l: c[2], u: c[3] } });
     });
     ul.append(li);
   });
-  $('#tvEmpty').hidden = rows.length > 0;
-  $('#tvEmpty').textContent = q ? `No channel called “${$('#tvSearch').value.trim()}”.` : 'No channels here.';
+  $('#tvEmpty').hidden = rows.length > 0 || link;
+  $('#tvEmpty').textContent = q ? `No channel called “${raw}”.`
+    : tvCat === 'MyTV' ? 'Paste a live TV link (https://… .m3u8) in the search box to add your own channel.' : 'No channels here.';
 }
 $('#tvSearch').addEventListener('input', buildList);
-$('#tvSearch').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#tvSearch').value = ''; buildList(); } });
+$('#tvSearch').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { $('#tvSearch').value = ''; buildList(); }
+  if (e.key === 'Enter' && isLink($('#tvSearch').value)) { e.preventDefault(); $('#tvAddName').focus(); }
+});
 
 // ---- render (called from main.js render) ----
 let tvWasOn = false, tvListKey = '';

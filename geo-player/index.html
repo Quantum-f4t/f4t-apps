@@ -6,7 +6,7 @@
 <!-- Free4Talk loads apps with referrerpolicy="no-referrer"; YouTube needs to know which site embeds it (Error 153 otherwise). -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>GEO Player</title>
-<link rel="stylesheet" href="./style.css?v=20261220u">
+<link rel="stylesheet" href="./style.css?v=20261220v">
 </head>
 <body>
 <main class="card">
@@ -18,7 +18,9 @@
   <!-- TV mode: the channel directory, under Watching (only the host and DJs can switch channels) -->
   <section class="tv-dir" id="tvDir">
     <div class="tv-head"><span>Channels</span><span class="tv-hint" id="tvDirHint"></span><button type="button" class="tv-exit" id="tvExit" title="Back to the music, for everyone" hidden></button></div>
-    <input type="search" id="tvSearch" placeholder="Search channels…" autocomplete="off" spellcheck="false" aria-label="Search channels">
+    <input type="search" id="tvSearch" placeholder="Search, or paste a TV link (.m3u8)…" autocomplete="off" spellcheck="false" aria-label="Search channels or paste a TV link">
+    <!-- a pasted link: name it and save it in MyTV (this browser only) -->
+    <div class="tv-add" id="tvAdd" hidden><input type="text" id="tvAddName" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Channel name"><button type="button" id="tvAddBtn">Add to MyTV</button></div>
     <div class="tv-cats" id="tvCats"></div>
     <ul class="tv-list" id="tvList"></ul>
     <div class="tv-empty" id="tvEmpty" hidden></div>
@@ -136,8 +138,8 @@
   <div class="set-menu" id="setMenu" role="dialog" aria-label="Host settings" hidden></div>
   <button type="button" class="set-btn" id="setBtn" title="Host settings" aria-label="Host settings"></button>
 </div>
-<script src="./free4talk.js?v=20261220u"></script>
-<script src="./main.js?v=20261220u"></script>
-<script src="./tv.js?v=20261220u"></script>
+<script src="./free4talk.js?v=20261220v"></script>
+<script src="./main.js?v=20261220v"></script>
+<script src="./tv.js?v=20261220v"></script>
 </body>
 </html>
