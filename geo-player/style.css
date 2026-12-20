@@ -255,7 +255,13 @@ input[type=range]:disabled { cursor: default; opacity: .5; }
 
 /* Queue */
 .bar { display: flex; align-items: center; gap: 8px; }
-#urlInput { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px;
+/* the link box with its ✕ (clear) inside the right end, same look as the queue's remove button */
+.url-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+.url-clear { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; border-radius: 7px; color: var(--muted); }
+.url-clear svg { width: 13px; height: 13px; }
+.url-clear:hover { background: rgba(248,113,113,.12); color: var(--danger); }
+.url-clear[hidden] { display: none; }
+#urlInput { flex: 1; min-width: 0; height: 34px; padding: 0 34px 0 12px; border: 1px solid var(--border); border-radius: 10px;
             background: var(--panel-btn); color: var(--text); font: inherit; outline: none; transition: border-color .15s, box-shadow .15s; }
 #urlInput::placeholder { color: var(--muted); }
 #urlInput:focus { border-color: var(--hi); box-shadow: 0 0 0 3px rgba(99,102,241,.18); }

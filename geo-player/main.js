@@ -451,6 +451,7 @@ async function addFromInput() {
   }
   if (suggest && suggs().some(t => t.by === S.me.id)) { status('You already have a song waiting. When the host or a DJ picks it (or you remove it with ✕), you can suggest another.', true); return; }
   input.value = '';
+  syncUrlClear();
   $('#addBtn').disabled = true;
   status(suggest ? 'Suggesting…' : 'Adding…');
   const title = await fetchTitle(id);
@@ -460,6 +461,10 @@ async function addFromInput() {
 }
 $('#addBtn').addEventListener('click', addFromInput);
 $('#urlInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addFromInput(); } });
+// ✕ in the link box: shown only when there's text; clears it (and any "wrong link" message) and keeps the cursor there
+const syncUrlClear = () => { $('#urlClear').hidden = !$('#urlInput').value || $('#urlInput').disabled; };
+$('#urlInput').addEventListener('input', syncUrlClear);
+$('#urlClear').addEventListener('click', () => { $('#urlInput').value = ''; status(''); syncUrlClear(); $('#urlInput').focus(); });
 
 $('#playBtn').addEventListener('click', () => act({ type: S.game.playing ? 'PAUSE' : 'PLAY' }));
 $('#ytShield').addEventListener('click', () => { if (iCanControl()) act({ type: S.game.playing ? 'PAUSE' : 'PLAY' }); });
@@ -512,6 +517,7 @@ const ICONS = {
   heart: stroke('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z'),
   thumbDown: stroke('M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9a2 2 0 0 0 2 2.3z', 'M17 2h2.7A2.3 2.3 0 0 1 22 4v7a2.3 2.3 0 0 1-2.3 2H17'),
 };
+$('#urlClear').innerHTML = ICONS.x;
 $('#upBtn .vi').innerHTML = ICONS.heart;
 $('#downBtn .vi').innerHTML = ICONS.thumbDown;
 function voteFor(v) {
@@ -616,6 +622,7 @@ function render() {
   $('#addBtn').disabled = !canType;
   $('#addBtn').textContent = canAct ? 'Add' : 'Suggest';
   $('#urlInput').disabled = !canType;
+  syncUrlClear();
   $('#urlInput').placeholder = canAct ? 'Paste a YouTube link…' : 'Suggest a song (YouTube link)…';
   $('#list').classList.toggle('readonly', !canAct);
   $('#emptyList').textContent = canAct ? 'The queue is empty. Paste a YouTube link above.' : 'The queue is empty. Suggest a song above.';
