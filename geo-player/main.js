@@ -185,6 +185,10 @@ function applyAction(a, fromId) {
       if (v) { burst(v); sendTo(others(), { type: 'REACT', v }); }   // the animation, for everyone
       break;
     }
+    case 'TV': case 'CHANNEL': {             // TV mode (tv.js): host switches it on/off; host or DJ picks the channel
+      if (!tvAction(a, fromId)) return;
+      break;
+    }
     case 'TITLE': {                          // owner fills a missing title from its own player
       const t = g.queue.find(x => x.k === a.k);
       if (fromId !== S.me.id || !t || t.title || typeof a.title !== 'string') return;
@@ -551,6 +555,8 @@ function cmd(fn) { lastCmd = performance.now(); fn(); }
 // jumped = the shared timeline just moved on purpose (a seek): apply it now, skipping the anti-jitter wait.
 function syncPlayer(jumped = false) {
   if (!ytReady) return;
+  // TV mode: YouTube stays quiet (the music is paused for everyone and the TV picture covers it)
+  if (S.game.tv) { const s = ytState(); if (s === YS.PLAYING || s === YS.BUFFERING) cmd(() => yt.pauseVideo()); return; }
   const item = curItem();
   const playing = S.game.playing && !hostGone();
   if (!item) {
@@ -597,7 +603,7 @@ function onYtState(e) {
   // A tap on the video itself (the big ▶ on a song that was only loaded, never started) starts the music for everyone.
   // YouTube reports BUFFERING first: act on it right away, or the next sync sees "paused for everyone" and pauses it
   // again, and the tap is lost (the timeline ▶ always worked, the big one only sometimes).
-  if ((st === YS.PLAYING || st === YS.BUFFERING) && !S.game.playing && !hostGone()
+  if ((st === YS.PLAYING || st === YS.BUFFERING) && !S.game.playing && !hostGone() && !S.game.tv
       && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
   if (st === YS.PLAYING) {
     if (isOwner() && item && !item.title && titleAsked !== item.k) {
@@ -719,6 +725,7 @@ function loadQueue() {
 }
 setInterval(() => { if (S.game.playing) saveQueue(); }, 5000);   // keep the saved second fresh
 function applyVolume() {
+  if (typeof tvApplyVolume === 'function') tvApplyVolume();   // TV mode's own player (tv.js)
   $('#volBar').value = volume;
   paintRange($('#volBar'), volume);
   $('#muteBtn').innerHTML = muted || volume === 0 ? ICONS.mute : ICONS.vol;
@@ -890,6 +897,8 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  tv: stroke('M4 7h16a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 7z', 'M8 3l4 4 4-4', 'M8 23h8'),
+  dj: stroke('M3 18v-6a9 9 0 0 1 18 0v6', 'M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z', 'M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z'),
   gear: stroke('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'),
 };
 $('#urlClear').innerHTML = ICONS.x;
@@ -992,6 +1001,9 @@ function lastText(L) {
     case 'jam': return 'Switched to the Jam Session';
     case 'shon': return 'Turned shuffle on';
     case 'shoff': return 'Turned shuffle off';
+    case 'tvon': return 'Switched to TV';
+    case 'tvoff': return 'Switched back to music';
+    case 'ch': return `Changed the channel to ${q}`;
     default: return '';
   }
 }
@@ -1206,7 +1218,7 @@ function applyFull(on) {
 applyFull(store.get(FULL_KEY) === '1');
 // Escape leaves the big video (works while this app has the keyboard focus, not while YouTube's frame has it)
 addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.body.classList.contains('full')) { store.set(FULL_KEY, '0'); applyFull(false); }
+  if (e.key === 'Escape' && document.body.classList.contains('full') && !S.game.tv) { store.set(FULL_KEY, '0'); applyFull(false); }
 });
 $('#fullBtn').addEventListener('click', () => {
   const on = !document.body.classList.contains('full');
@@ -1240,7 +1252,7 @@ function render() {
   const g = S.game, item = curItem(), i = curIndex();
   const canAct = iCanControl();
   const playing = g.playing && !hostGone();
-  document.body.classList.toggle('is-playing', playing && ytState() === YS.PLAYING);
+  if (!g.tv) document.body.classList.toggle('is-playing', playing && ytState() === YS.PLAYING);
 
   $('#title').textContent = item ? titleOf(item) : 'Nothing playing';
   // YouTube Short: vertical 9:16 picture in the middle of the video box, blurred thumbnail on both sides
@@ -1263,6 +1275,7 @@ function render() {
     : pl ? 'Loading the playlist…'
     : canAct ? 'Paste a YouTube link below to start' : 'Waiting for the host or a DJ to add a song';
   renderMode();
+  if (typeof renderTv === 'function') renderTv();   // TV mode (tv.js)
   // Playlist mode: no link box, no suggestions; a note says why
   $('#addBar').hidden = pl;
   // the note shows for 6 s when a playlist starts, then fades away
@@ -1444,7 +1457,7 @@ function renderPeople() {
     chip.title = (me ? 'You' : '') + (isHost ? (me ? ' · ' : '') + 'Host' : isDj ? (me ? ' · ' : '') + 'DJ: can change the music' : '')
       + (editable && !me ? (isDj ? '\nClick to stop them changing the music' : 'Click to let them change the music (DJ)') : '');
   });
-  $('#peopleCount').textContent = `Listening · ${people.length}`;
+  $('#peopleCount').textContent = `${S.game.tv ? 'Watching' : 'Listening'} · ${people.length}`;
   $('#setBox').hidden = !editable;
   if (!editable) closeSettings();
   $('#peopleHint').textContent = !S.ready ? '' : plMode() ? (isOwner() ? 'Playlist on: DJs are paused' : 'Playlist on: just listen')
@@ -1452,19 +1465,32 @@ function renderPeople() {
     : list.includes(S.me.id) ? 'You\'re a DJ' : 'Host & DJs change the music';
 }
 // ---- Host settings: ⚙ at the bottom left, only for the host ----
+// each setting: a switch row; hovering it explains what it does (our hover card, like song titles)
+function settingRow(icon, label, on, tip, onClick) {
+  const row = document.createElement('button'); row.type = 'button'; row.className = 'set-row';
+  row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(on));
+  const lab = document.createElement('span'); lab.className = 'set-lab';
+  if (icon) { const ic = document.createElement('span'); ic.className = 'set-ico'; ic.innerHTML = icon; lab.append(ic); }
+  const b = document.createElement('b'); b.textContent = label; lab.append(b);
+  const sw = document.createElement('span'); sw.className = 'switch' + (on ? ' on' : '');
+  row.append(lab, sw);
+  row.addEventListener('pointerenter', () => showTip(row, tip, null, ''));
+  row.addEventListener('pointerleave', hideBy);
+  row.addEventListener('click', () => { hideBy(); onClick(); });
+  return row;
+}
 function buildSettings() {
   const m = $('#setMenu'); m.textContent = '';
   const head = document.createElement('div'); head.className = 'set-head'; head.textContent = 'Host settings'; m.append(head);
-  const row = document.createElement('button'); row.type = 'button'; row.className = 'set-row';
-  row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(keepDjs()));
-  const b = document.createElement('b'); b.textContent = 'Keep DJs for good';
-  const sw = document.createElement('span'); sw.className = 'switch' + (keepDjs() ? ' on' : '');
-  row.append(b, sw);
-  row.addEventListener('click', () => {
-    store.set(DJ_KEEP_KEY, keepDjs() ? '0' : '1'); saveDjs(); buildSettings();
-    status(keepDjs() ? 'Your DJs stay DJ until you remove them.' : 'Your DJs stay DJ until midnight.');
-  });
-  m.append(row);
+  m.append(settingRow(ICONS.tv, 'TV mode', !!S.game.tv,
+    'Everyone watches live TV together. You and your DJs pick the channel. Turn it off to go back to the music.',
+    () => { act({ type: 'TV', on: !S.game.tv }); buildSettings(); }));
+  m.append(settingRow(ICONS.dj, 'Keep DJs for good', keepDjs(),
+    'On: the people you make DJ stay DJ, even when they come back another day. Off: they stay DJ until midnight.',
+    () => {
+      store.set(DJ_KEEP_KEY, keepDjs() ? '0' : '1'); saveDjs(); buildSettings();
+      status(keepDjs() ? 'Your DJs stay DJ until you remove them.' : 'Your DJs stay DJ until midnight.');
+    }));
 }
 const closeSettings = () => { $('#setMenu').hidden = true; $('#setBtn').classList.remove('open'); };
 $('#setBtn').innerHTML = ICONS.gear;
@@ -1555,7 +1581,7 @@ setInterval(() => {
     // usual one, which shows if oar2 is missing
     poster.style.backgroundImage = (narrow ? `url("https://i.ytimg.com/vi/${item.id}/oar2.jpg"), ` : '') + `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
   }
-  document.body.classList.toggle('is-playing', !!shouldPlay && st === YS.PLAYING);
+  if (!S.game.tv) document.body.classList.toggle('is-playing', !!shouldPlay && st === YS.PLAYING);
 }, 500);
 
 applyVolume();

@@ -553,3 +553,73 @@ body.compact #sub { font-size: 12px; }
   body.q-folded #sugg, body.q-folded #list, body.q-folded #emptyList { display: none; }
   body.q-folded .panel-queue { min-height: 0; }
 }
+
+/* ---- TV mode (tv.js, body.tv): big-video layout; left = Watching + channel directory, right = the live picture ---- */
+.tv-dir, .tv-video { display: none; }
+body.tv .tv-video { display: block; position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; background: #000; object-fit: contain; }
+body.tv #ytFrame, body.tv .yt-poster, body.tv .join, body.tv .yt-shield, body.tv .tap-hint, body.tv .short-bg,
+body.tv .copy-link, body.tv .sh-tag, body.tv .video-empty, body.tv .up-next, body.tv #modeBox { display: none !important; }
+/* the controls bar keeps only the sound (no song timeline, votes, skip or big-video switch) */
+body.tv .panel-player .seek, body.tv .panel-player .votes, body.tv .panel-player .center, body.tv #fullBtn { display: none !important; }
+body.tv .tv-dir { display: flex; flex-direction: column; min-height: 0; padding: 10px; border-radius: 14px;
+                  background: var(--panel2); border: 1px solid var(--panel2-border); }
+.tv-head { display: flex; align-items: baseline; gap: 8px; padding: 0 2px 8px; font-size: 11.5px; font-weight: 700;
+           letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.tv-hint { margin-left: auto; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; white-space: nowrap;
+           overflow: hidden; text-overflow: ellipsis; }
+#tvSearch { height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-btn);
+            color: var(--text); font: inherit; font-size: 13px; outline: none; }
+#tvSearch:focus { border-color: var(--hi); box-shadow: 0 0 0 3px rgba(99,102,241,.18); }
+.tv-cats { display: flex; gap: 5px; overflow-x: auto; padding: 8px 0 6px; scrollbar-width: none; flex: none; }
+.tv-cats::-webkit-scrollbar { display: none; }
+.tv-cat { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted);
+          background: var(--panel-btn); border: 1px solid transparent; }
+.tv-cat:hover { color: var(--text); }
+.tv-cat.on { color: var(--hi); background: var(--hi-bg); border-color: var(--hi-border); }
+.tv-list { list-style: none; margin: 0; padding: 0 2px 0 0; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.tv-row { display: flex; align-items: center; gap: 10px; padding: 6px 7px; border-radius: 10px; cursor: pointer; }
+.tv-row:hover { background: var(--queue-hover); }
+.tv-row.on { background: var(--panel-btn); }
+.tv-row.on .tv-name { color: var(--hi); }
+.tv-logo { flex: none; width: 46px; height: 30px; border-radius: 6px; background: #f4f5f7; display: flex; align-items: center;
+           justify-content: center; overflow: hidden; }
+.tv-logo img { max-width: 40px; max-height: 24px; object-fit: contain; display: block; }
+.tv-logo.fb { background: var(--panel-btn); color: var(--muted); font-weight: 700; font-size: 14px; }
+.tv-txt { display: flex; flex-direction: column; min-width: 0; }
+.tv-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-k { font-size: 11px; color: var(--muted); }
+.tv-empty { padding: 14px 6px; font-size: 12.5px; color: var(--muted); text-align: center; }
+.tv-empty[hidden] { display: none; }
+/* over the picture: channel badge (top left), messages, loader, "Tap for sound" */
+.tv-badge { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px);
+            padding: 4px 10px 4px 4px; border-radius: 999px; background: rgba(10,11,15,.6); border: 1px solid rgba(255,255,255,.14);
+            backdrop-filter: blur(6px); pointer-events: none; transition: opacity .3s; }
+.tv-badge .tv-logo { width: 38px; height: 24px; border-radius: 999px; }
+.tv-badge .tv-logo img { max-width: 30px; max-height: 18px; }
+.tv-badge-name { min-width: 0; font-size: 12.5px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-live { flex: none; padding: 1px 6px; border-radius: 4px; background: #e11d48; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .06em; }
+body.tv.is-playing .video:not(:hover) .tv-badge { opacity: .35; }
+.tv-none, .tv-msg { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 20px;
+                    text-align: center; color: #c5c9d2; font-size: 14px; background: radial-gradient(circle at 50% 45%, #1b1f2a, #0b0c10 70%); }
+.tv-msg { background: rgba(8,9,11,.82); color: #fca5a5; }
+.tv-load { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.tv-load span { width: 46px; height: 46px; border-radius: 50%; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; animation: spin .9s linear infinite; }
+.tv-sound { position: absolute; left: 50%; top: 50%; z-index: 4; transform: translate(-50%, -50%); padding: 12px 22px; border-radius: 999px;
+            background: linear-gradient(135deg, #8b93ff, #6366f1); color: #fff; font-size: 15px; font-weight: 700;
+            box-shadow: 0 8px 28px rgba(99,102,241,.55); animation: tvPulse 1.8s ease-in-out infinite; }
+@keyframes tvPulse { 50% { box-shadow: 0 8px 40px rgba(139,147,255,.85); } }
+.tv-none[hidden], .tv-msg[hidden], .tv-load[hidden], .tv-sound[hidden], .tv-badge[hidden] { display: none; }
+/* settings rows with an icon */
+.set-lab { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.set-ico { display: flex; color: var(--hi); }
+.set-ico svg { width: 17px; height: 17px; }
+/* wide windows: Watching on top (avatars), the directory fills the rest of the left column */
+@media (min-width: 641px) {
+  body.tv .people { grid-row: 1; max-height: 30vh; }
+  body.tv .tv-dir { grid-column: 1; grid-row: 2 / 4; }
+}
+/* phones: picture, then Watching, then the directory (the song title and queue hide) */
+@media (max-width: 640px) {
+  body.tv .now, body.tv .panel-queue { display: none; }
+  body.tv .tv-dir { order: 5; max-height: 70vh; }
+}
