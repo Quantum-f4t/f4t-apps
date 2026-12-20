@@ -219,13 +219,27 @@ input[type=range]:disabled { cursor: default; opacity: .5; }
                        gap: 6px; font-size: 12.5px; font-weight: 600; }
   body.full .up-next:not([hidden]) { display: block; grid-column: 1; grid-row: 3; }
 }
-/* Short app window in big video: drop the Listening hint and tighten spacing so the avatars keep some room */
+/* Short app window in big video: compact player (2 rows: buttons + time bar, then volume + votes),
+   no Listening hint, tighter spacing, so everything keeps its own room */
 @media (min-width: 641px) and (max-height: 480px) {
-  body.full .people { padding: 8px 6px; }
+  body.full .card { row-gap: 8px; }
+  body.full .panel-player { margin-top: 30px; row-gap: 6px; padding: 8px 10px; }
+  body.full .panel-player .center { order: 0; flex-basis: auto; }
+  body.full .panel-player .seek { order: 1; flex: 1 1 0; flex-basis: 0; min-width: 120px; }
+  body.full #playBtn { width: 32px; height: 32px; }
+  body.full #playBtn svg { width: 15px; height: 15px; }
+  body.full .skip { width: 26px; height: 26px; }
+  body.full .people { padding: 6px 6px; }
   body.full .people-hint { display: none; }
-  body.full .people-head { padding-bottom: 4px; }
-  body.full .up-next { padding: 8px 10px; }
-  body.full .up-next-head { margin-bottom: 5px; }
+  body.full .people-head { padding-bottom: 2px; }
+  body.full .people-row { padding: 4px 4px 6px; }
+  body.full .up-next { padding: 7px 10px; }
+  body.full .up-next-head { margin-bottom: 4px; }
+}
+/* Very short: no room for Listening (it's back when the window is taller or in the normal view); next song moves up */
+@media (min-width: 641px) and (max-height: 250px) {
+  body.full .people { display: none; }
+  body.full .up-next:not([hidden]) { grid-row: 2; align-self: start; }
 }
 .up-next { display: none; padding: 10px; border-radius: 14px; background: var(--panel1); border: 1px solid var(--panel1-border); min-width: 0; }
 .up-next.can-play { cursor: pointer; transition: background .15s, border-color .15s; }
