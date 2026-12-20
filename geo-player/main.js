@@ -54,22 +54,34 @@ function goTo(index) {
   setTimeline(0);
   return true;
 }
-function advance() {                       // next song, or stop at the end of the queue
-  if (!goTo(curIndex() + 1)) { S.game.playing = false; setTimeline(0); }
+function advance() {                       // next song; at the end a playlist starts over, a Jam Session stops
+  if (goTo(curIndex() + 1)) return;
+  if (!wrapPlaylist()) { S.game.playing = false; setTimeline(0); }
+}
+// End of a playlist: back to its first song (a new random order when shuffle is on). False when not a playlist.
+function wrapPlaylist() {
+  if (!plMode() || !S.game.queue.length) return false;
+  const p = S.game.pl && plById(S.game.pl.lid);
+  if (p && p.shuffle) { rememberPl(); S.game.queue = plQueue(p); }
+  return goTo(0);
 }
 
 // Who may change the music: the host and the people the host made DJ.
 const CONTROL = new Set(['ADD', 'REMOVE', 'MOVE_NEXT', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT']);
 const suggs = () => (Array.isArray(S.game.suggestions) ? S.game.suggestions : []);
 const djs = () => (Array.isArray(S.game.djs) ? S.game.djs : []);
-const mayControl = id => (id === S.me.id && isOwner()) || djs().includes(id);
-const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || djs().includes(S.me.id));
+// Playlist mode: the host plays one of their saved YouTube playlists; everyone else only listens (and likes).
+// Jam Session (mode 'jam' or unset) = the open mode: DJs add and change songs, everyone else suggests.
+const plMode = () => S.game.mode === 'pl';
+const mayControl = id => (id === S.me.id && isOwner()) || (!plMode() && djs().includes(id));
+const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || (!plMode() && djs().includes(S.me.id)));
 
 function applyAction(a, fromId) {
   const g = S.game;
   if (CONTROL.has(a.type) && !mayControl(fromId)) return;   // the owner checks every request
   switch (a.type) {
     case 'SUGGEST': {                        // anyone: ONE waiting per person at a time, no duplicates
+      if (plMode()) return;                  // a playlist can't be changed
       const list = suggs();
       if (!YT_ID.test(a.id) || list.length >= 30 || list.some(x => x.by === fromId)) return;
       if (list.some(x => x.id === a.id) || g.queue.some(x => x.id === a.id)) return;
@@ -79,9 +91,9 @@ function applyAction(a, fromId) {
     }
     case 'ACCEPT': {                         // host or DJ: the suggestion joins the queue
       const sg = suggs().find(x => x.k === a.k);
-      if (!sg) return;
+      if (!sg || plMode()) return;
       g.suggestions = suggs().filter(x => x.k !== a.k);
-      g.queue.push({ k: sg.k, id: sg.id, title: sg.title, ...(sg.sh ? { sh: 1 } : {}) });
+      g.queue.push({ k: sg.k, id: sg.id, title: sg.title, by: sg.by, ...(sg.sh ? { sh: 1 } : {}) });
       if (g.cur === null) { g.cur = sg.k; g.playing = true; setTimeline(0); }
       break;
     }
@@ -99,15 +111,16 @@ function applyAction(a, fromId) {
       break;
     }
     case 'ADD': {
-      if (!YT_ID.test(a.id) || g.queue.length >= 200) return;
+      if (!YT_ID.test(a.id) || g.queue.length >= 200 || plMode()) return;
       const title = typeof a.title === 'string' ? a.title.trim().slice(0, 150) : '';
-      g.queue.push({ k: g.seq++, id: a.id, title, ...(a.sh ? { sh: 1 } : {}) });   // sh: a YouTube Short (vertical)
+      // sh: a YouTube Short (vertical); by: who added it (participant id, shown on hover while they're here)
+      g.queue.push({ k: g.seq++, id: a.id, title, by: fromId, ...(a.sh ? { sh: 1 } : {}) });
       if (g.cur === null) { g.cur = g.queue[g.queue.length - 1].k; g.playing = true; setTimeline(0); }
       break;
     }
     case 'REMOVE': {
       const i = g.queue.findIndex(t => t.k === a.k);
-      if (i < 0) return;
+      if (i < 0 || plMode()) return;
       const wasCur = g.queue[i].k === g.cur;
       g.queue.splice(i, 1);
       if (wasCur && !goTo(i)) { g.cur = null; g.playing = false; setTimeline(0); }
@@ -115,7 +128,7 @@ function applyAction(a, fromId) {
     }
     case 'MOVE_NEXT': {                      // host or DJ: this song plays right after the current one
       const i = g.queue.findIndex(t => t.k === a.k), c = curIndex();
-      if (i < 0 || i === c || i === c + 1) return;
+      if (i < 0 || i === c || i === c + 1 || plMode()) return;
       const [t] = g.queue.splice(i, 1);
       g.queue.splice(curIndex() + 1, 0, t);   // (no song playing: it goes first)
       break;
@@ -143,7 +156,7 @@ function applyAction(a, fromId) {
       setTimeline(p);
       break;
     }
-    case 'NEXT': if (!goTo(curIndex() + 1)) return; break;
+    case 'NEXT': if (!goTo(curIndex() + 1) && !wrapPlaylist()) return; break;
     case 'PREV': {
       if (expected() > 5 || curIndex() <= 0) setTimeline(0);
       else goTo(curIndex() - 1);
@@ -214,6 +227,9 @@ addEventListener('free4talk:ready', () => {
       tl = { pos: saved.pos, at: performance.now() };
       syncPlayer();
     }
+    // the host left while a playlist was on: open it again (paused), with the Jam Session kept aside
+    const lastPl = store.get(MODE_KEY);
+    if (myPlayer && lastPl && plById(lastPl)) enterPlaylist(lastPl, { play: false });
     broadcastState();
   }
   else if (ownerId()) sendTo(ownerId(), { type: 'SYNC_REQUEST' });
@@ -263,6 +279,190 @@ addEventListener('blur', () => setTimeout(() => {
   const a = document.activeElement;
   if (a && a.tagName === 'IFRAME' && a.closest('#video')) markJoined();
 }, 0));
+// ---- Playlists (host only; saved in the host's browser) ---------------------
+// A playlist is a YouTube playlist (public or unlisted): the host edits it on YouTube; here it's read-only.
+// Stored: [{ lid, name, tracks: [{ id, title, v }], shuffle, cur (video id), pos }]
+const PL_KEY = 'geoPlayerF4T.playlists', MODE_KEY = 'geoPlayerF4T.mode';
+function loadPls() {
+  try {
+    const a = JSON.parse(localStorage.getItem(PL_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(p => p && typeof p.lid === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks)).slice(0, 30) : [];
+  } catch (e) { return []; }
+}
+let myPls = loadPls();
+const savePls = () => { try { localStorage.setItem(PL_KEY, JSON.stringify(myPls)); } catch (e) { /* full or blocked */ } };
+const plById = lid => myPls.find(p => p.lid === lid);
+let jamStash = null;       // the Jam Session (queue, place, suggestions) kept aside while a playlist plays
+function hostCommit(jumped = true) { S.game.version += 1; render(); syncPlayer(jumped); broadcastState(); saveQueue(); }
+function parsePlaylistLink(text) {
+  const s = text.trim(), m = s.match(/[?&]list=([\w-]{10,64})/);
+  if (m) return m[1];
+  return /^(PL|OL|UU|FL|RD|LL)[\w-]{8,62}$/.test(s) ? s : null;
+}
+function shuffled(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+// the queue for a playlist: YouTube's order, or a random order with `firstId` first
+function plQueue(p, firstId) {
+  let tracks = p.tracks.slice(0, 200);
+  if (p.shuffle) { const f = tracks.find(t => t.id === firstId); tracks = f ? [f, ...shuffled(tracks.filter(t => t !== f))] : shuffled(tracks); }
+  return tracks.map(t => ({ k: S.game.seq++, id: t.id, title: t.title || '', v: cleanVotes(t.v), ...(t.sh ? { sh: 1 } : {}) }));
+}
+// write the playing playlist's place and likes back into its saved copy
+function rememberPl() {
+  const g = S.game, p = g.pl && plById(g.pl.lid);
+  if (!p) return;
+  const it = curItem();
+  p.cur = it ? it.id : null; p.pos = Math.round(expected());
+  const byId = new Map(g.queue.map(t => [t.id, t]));
+  p.tracks.forEach(t => { const q = byId.get(t.id); if (q) { t.v = cleanVotes(q.v); if (q.title && !t.title) t.title = q.title; } });
+  savePls();
+}
+function enterPlaylist(lid, { resume = true, play = true } = {}) {
+  const p = plById(lid), g = S.game;
+  if (!p || !p.tracks.length || !isOwner()) return;
+  if (!plMode()) jamStash = { queue: g.queue, cur: g.cur, seq: g.seq, pos: expected(), suggestions: suggs(), playing: g.playing };
+  else rememberPl();
+  const startId = resume && p.cur && p.tracks.some(t => t.id === p.cur) ? p.cur : null;
+  g.queue = plQueue(p, startId);
+  const start = g.queue.find(t => t.id === startId) || g.queue[0];
+  g.mode = 'pl'; g.pl = { lid: p.lid, name: p.name, shuffle: !!p.shuffle };
+  g.suggestions = [];
+  g.cur = start.k; setTimeline(startId ? Math.max(0, Number(p.pos) || 0) : 0); g.playing = play;
+  store.set(MODE_KEY, p.lid);
+  hostCommit(true);
+}
+function enterJam() {
+  if (!plMode() || !isOwner()) return;
+  rememberPl();
+  const g = S.game, j = jamStash || loadQueue() || { queue: [], cur: null, seq: 1, pos: 0 };
+  g.mode = 'jam'; delete g.pl;
+  g.queue = j.queue; g.cur = j.cur; g.seq = Math.max(g.seq, j.seq || 1); g.suggestions = j.suggestions || [];
+  setTimeline(j.pos || 0); g.playing = !!j.playing && j.queue.length > 0;
+  jamStash = null; store.set(MODE_KEY, '');
+  hostCommit(true);
+}
+function toggleShuffle() {
+  if (!plMode() || !isOwner()) return;
+  const g = S.game, p = plById(g.pl.lid);
+  if (!p) return;
+  rememberPl(); p.shuffle = !p.shuffle; savePls(); g.pl.shuffle = p.shuffle;
+  const it = curItem();
+  g.queue = plQueue(p, it && it.id);
+  const keep = it && g.queue.find(t => t.id === it.id);
+  if (keep) g.cur = keep.k;
+  hostCommit(false);
+}
+function deletePlaylist(lid) {
+  if (plMode() && S.game.pl.lid === lid) enterJam();
+  myPls = myPls.filter(p => p.lid !== lid); savePls();
+}
+const mergeTracks = (old, ids) => {
+  const m = new Map(old.map(t => [t.id, t]));
+  return [...new Set(ids)].filter(id => YT_ID.test(id)).slice(0, 200).map(id => m.get(id) || { id, title: '', v: {} });
+};
+// The video ids of a YouTube playlist, read with a hidden muted player (no API key needed). [] if it can't be read.
+function fetchPlaylistIds(lid) {
+  return new Promise(resolve => {
+    if (!window.YT || !YT.Player) { resolve([]); return; }
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:-10000px;top:0;width:320px;height:180px;pointer-events:none;';
+    const el = document.createElement('div'); box.append(el); document.body.append(box);
+    let done = false, pl = null, timer = 0, tries = 0;
+    const read = () => { try { const ids = pl && pl.getPlaylist && pl.getPlaylist(); return Array.isArray(ids) ? ids : []; } catch (e) { return []; } };
+    const finish = ids => {
+      if (done) return;
+      done = true; clearInterval(timer);
+      try { if (pl && pl.destroy) pl.destroy(); } catch (e) { /* already gone */ }
+      box.remove(); resolve(ids || []);
+    };
+    pl = new YT.Player(el, {
+      width: 320, height: 180, host: 'https://www.youtube-nocookie.com',
+      playerVars: { listType: 'playlist', list: lid, autoplay: 0, controls: 0, mute: 1 },
+      events: {
+        onReady: () => {
+          // the list arrives a moment after onReady (don't call cuePlaylist: it resets it to empty)
+          try { pl.mute(); } catch (e) { /* ignore */ }
+          timer = setInterval(() => { const ids = read(); if (ids.length) finish(ids); else if (++tries > 40) finish([]); }, 300);
+        },
+        onError: () => setTimeout(() => finish(read()), 1500),
+      },
+    });
+    setTimeout(() => finish(read()), 15000);
+  });
+}
+// The playlist's own name on YouTube (oEmbed), used when the host leaves the name empty
+async function fetchPlaylistTitle(lid) {
+  try {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 3500);
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/playlist?list=' + lid)}`, { signal: ctl.signal });
+    clearTimeout(timer);
+    if (!r.ok) return '';
+    const j = await r.json();
+    return typeof j.title === 'string' ? j.title : '';
+  } catch (e) { return ''; }
+}
+// Titles for songs that don't have one yet (oEmbed, 4 at a time); the queue updates as they come in
+let titleJob = 0;
+async function fillTitles(lid) {
+  const job = ++titleJob, p = plById(lid);
+  if (!p) return;
+  const todo = p.tracks.filter(t => !t.title);
+  for (let i = 0; i < todo.length; i += 4) {
+    if (job !== titleJob) return;
+    const part = todo.slice(i, i + 4), got = await Promise.all(part.map(t => fetchTitle(t.id)));
+    part.forEach((t, n) => { if (got[n]) t.title = got[n].slice(0, 150); });
+    if (i % 24 === 20 || i + 4 >= todo.length) { savePls(); applyPlTitles(p); }
+  }
+}
+function applyPlTitles(p) {
+  if (!plMode() || !S.game.pl || S.game.pl.lid !== p.lid) return;
+  const m = new Map(p.tracks.map(t => [t.id, t.title]));
+  let changed = false;
+  S.game.queue.forEach(q => { if (!q.title && m.get(q.id)) { q.title = m.get(q.id); changed = true; } });
+  if (changed) hostCommit(false);
+}
+// Opening a saved playlist reloads it from YouTube in the background (the host may have edited it there)
+async function refreshPl(lid) {
+  const ids = await fetchPlaylistIds(lid), p = plById(lid);
+  if (!p || !ids.length) { if (p) fillTitles(lid); return; }
+  const same = ids.length === p.tracks.length && ids.every((id, i) => p.tracks[i].id === id);
+  if (!same) {
+    if (plMode() && S.game.pl.lid === lid) rememberPl();
+    p.tracks = mergeTracks(p.tracks, ids); savePls();
+    if (plMode() && S.game.pl.lid === lid) {
+      const g = S.game, it = curItem();
+      g.queue = plQueue(p, it && it.id);
+      const keep = it && g.queue.find(t => t.id === it.id);
+      if (keep) g.cur = keep.k; else { g.cur = g.queue[0] ? g.queue[0].k : null; setTimeline(0); }
+      hostCommit(!keep);
+    }
+  }
+  fillTitles(lid);
+}
+async function addPlaylist(link, name) {
+  const lid = parsePlaylistLink(link);
+  if (!lid) { menuMsg('That isn\'t a YouTube playlist link (it should contain "list=").', true); return; }
+  if (!window.YT || !YT.Player) { menuMsg('YouTube is still loading. Try again in a moment.', true); return; }
+  if (!plById(lid) && myPls.length >= 30) { menuMsg('You have 30 playlists. Remove one first.', true); return; }
+  menuMsg('Loading the playlist from YouTube…');
+  $('#plAdd').disabled = true;
+  const ids = await fetchPlaylistIds(lid);
+  if ($('#plAdd')) $('#plAdd').disabled = false;
+  if (!ids.length) { menuMsg('Couldn\'t load it. Make sure the playlist is Public or Unlisted (YouTube hides private ones).', true); return; }
+  const old = plById(lid);
+  const title = (name.trim() || (old && old.name) || (await fetchPlaylistTitle(lid)) || `Playlist ${myPls.length + 1}`).slice(0, 60);
+  if (old) { old.tracks = mergeTracks(old.tracks, ids); old.name = title; }
+  else myPls.push({ lid, name: title, tracks: mergeTracks([], ids), shuffle: false, cur: null, pos: 0 });
+  savePls();
+  closeMenu();
+  enterPlaylist(lid, { resume: false });
+  status(`Playlist "${title}" is on: ${Math.min(ids.length, 200)} songs.`);
+  fillTitles(lid);
+}
+
 let yt = null, ytReady = false, loadedId = null, lastCmd = 0, lastSeek = 0, notPlayingSince = 0, titleAsked = null;
 const YS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
@@ -309,6 +509,8 @@ function syncPlayer(jumped = false) {
   const playing = S.game.playing && !hostGone();
   if (!item) {
     if (loadedId) { loadedId = null; cmd(() => yt.stopVideo()); }
+    // safety net: nothing is queued, so YouTube must not play (a leftover video started some other way)
+    else if (ytState() === YS.PLAYING || ytState() === YS.BUFFERING) cmd(() => yt.stopVideo());
     return;
   }
   if (item.id !== loadedId) {
@@ -361,6 +563,7 @@ function onYtState(e) {
 
 function onYtError(e) {
   const item = curItem();
+  if (!item) return;                         // the empty player (no song yet) also reports an error: ignore it
   const blocked = e.data === 101 || e.data === 150;
   status(blocked ? 'This video\'s owner doesn\'t allow it to play outside YouTube. Skipping…' : 'This YouTube video can\'t be played. Skipping…', true);
   if (item && isOwner()) setTimeout(() => act({ type: 'ENDED', k: item.k, bad: true }), 1500);
@@ -384,6 +587,11 @@ function saveQueue() {
   const g = S.game;
   // only a player this browser opened as host (not one it took over when the host left); an empty queue is saved too
   if (!S.ready || !myPlayer || !isOwner()) return;
+  if (plMode()) {                            // playlist: keep its place and likes; the Jam Session waits aside
+    rememberPl();
+    if (jamStash) store.set(SAVE_KEY, JSON.stringify({ queue: jamStash.queue, cur: jamStash.cur, seq: jamStash.seq, pos: jamStash.pos }));
+    return;
+  }
   store.set(SAVE_KEY, JSON.stringify({ queue: g.queue, cur: g.cur, seq: g.seq, pos: expected() }));
 }
 // votes on a song: { participantId: 1 | -1 }, saved with the queue so they are still there next time
@@ -397,7 +605,8 @@ function loadQueue() {
     const d = JSON.parse(store.get(SAVE_KEY) || 'null');
     if (!d || !Array.isArray(d.queue)) return null;
     const queue = d.queue.filter(t => t && Number.isInteger(t.k) && YT_ID.test(t.id)).slice(0, 200)
-      .map(t => ({ k: t.k, id: t.id, title: typeof t.title === 'string' ? t.title.slice(0, 150) : '', v: cleanVotes(t.v), ...(t.sh ? { sh: 1 } : {}) }));
+      .map(t => ({ k: t.k, id: t.id, title: typeof t.title === 'string' ? t.title.slice(0, 150) : '', v: cleanVotes(t.v),
+                    ...(typeof t.by === 'string' ? { by: t.by.slice(0, 80) } : {}), ...(t.sh ? { sh: 1 } : {}) }));
     if (!queue.length) return null;
     const cur = queue.some(t => t.k === d.cur) ? d.cur : queue[0].k;
     const seq = Math.max(Number(d.seq) || 0, ...queue.map(t => t.k + 1));
@@ -528,10 +737,118 @@ const ICONS = {
   expand: stroke('M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'),
   playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 11h12M4 16h6"/><path d="M14.5 14v7l5.5-3.5z" fill="currentColor" stroke-linejoin="round"/></svg>',
   shrink: stroke('M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7'),
-  heart: stroke('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z'),
-  thumbDown: stroke('M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9a2 2 0 0 0 2 2.3z', 'M17 2h2.7A2.3 2.3 0 0 1 22 4v7a2.3 2.3 0 0 1-2.3 2H17'),
+  // filled (no outline) heart and thumbs down
+  heart: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+  thumbDown: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9a2 2 0 0 0 2 2.3z"/><rect fill="currentColor" x="18.3" y="2" width="3.7" height="11" rx="1.5"/></svg>',
+  jam: stroke('M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6'),
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
+  shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
+  caret: stroke('m6 9 6 6 6-6'),
 };
 $('#urlClear').innerHTML = ICONS.x;
+$('#shuffleBtn').innerHTML = ICONS.shuffle;
+$('#shuffleBtn').addEventListener('click', toggleShuffle);
+// "Start here": an empty app makes the link box glow until someone clicks into it or pastes a link
+function updStart() {
+  const canType = S.ready && !!ownerId() && !hostGone() && !plMode();
+  const on = canType && !S.game.queue.length && !$('#urlInput').value && document.activeElement !== $('#urlInput');
+  document.body.classList.toggle('start-here', on);
+}
+['focus', 'blur', 'input'].forEach(ev => $('#urlInput').addEventListener(ev, updStart));
+
+// ---- Mode switch (top right of the queue column): Jam Session or one of the host's playlists ----
+function closeMenu() { $('#modeMenu').hidden = true; $('#modeBtn').classList.remove('open'); }
+function menuMsg(text, err = false) { const el = $('#plMsg'); if (el) { el.textContent = text; el.classList.toggle('err', err); } }
+function buildMenu() {
+  const m = $('#modeMenu'), g = S.game;
+  m.textContent = '';
+  const item = (on, html, onClick) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mm-item' + (on ? ' on' : '');
+    b.innerHTML = html; b.addEventListener('click', onClick); m.append(b); return b;
+  };
+  item(!plMode(), `${ICONS.jam}<span class="mm-txt"><b>Jam Session</b><small>DJs add songs, everyone suggests</small></span>`,
+       () => { closeMenu(); enterJam(); });
+  const head = document.createElement('div'); head.className = 'mm-head'; head.textContent = 'My playlists'; m.append(head);
+  if (!myPls.length) { const e = document.createElement('div'); e.className = 'mm-empty'; e.textContent = 'No playlist yet: add one from YouTube below.'; m.append(e); }
+  myPls.forEach(p => {
+    const on = plMode() && g.pl.lid === p.lid;
+    const b = item(on, `${ICONS.list}<span class="mm-txt"><b></b><small>${p.tracks.length} songs${p.shuffle ? ' · shuffle' : ''}</small></span>` +
+                       `<span class="mm-del" title="Remove this playlist from GEO Player">${ICONS.x}</span>`, e => {
+      if (e.target.closest('.mm-del')) { deletePlaylist(p.lid); buildMenu(); return; }
+      closeMenu();
+      if (!(plMode() && S.game.pl.lid === p.lid)) enterPlaylist(p.lid);
+      refreshPl(p.lid);
+    });
+    b.querySelector('b').textContent = p.name;   // the host's own text: never as HTML
+  });
+  const f = document.createElement('div'); f.className = 'mm-add';
+  f.innerHTML = '<div class="mm-head">Add a YouTube playlist</div>' +
+    '<input type="text" id="plLink" placeholder="Playlist link (…list=…)" autocomplete="off" spellcheck="false">' +
+    '<div class="mm-row"><input type="text" id="plName" placeholder="Name (optional)" maxlength="60" autocomplete="off" spellcheck="false">' +
+    '<button type="button" class="btn" id="plAdd">Add</button></div><div class="mm-msg" id="plMsg"></div>' +
+    '<div class="mm-tip">Public or Unlisted playlists only. Edit the songs on YouTube: it updates here each time you open it. ' +
+    'While a playlist plays, people just listen and like (no DJs, no suggestions).</div>';
+  m.append(f);
+  const go = () => addPlaylist($('#plLink').value, $('#plName').value);
+  $('#plAdd').addEventListener('click', go);
+  ['#plLink', '#plName'].forEach(sel => $(sel).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }));
+}
+$('#modeBtn').addEventListener('click', () => {
+  if (!isOwner() || !S.ready) return;
+  if (!$('#modeMenu').hidden) { closeMenu(); return; }
+  buildMenu(); $('#modeMenu').hidden = false; $('#modeBtn').classList.add('open');
+});
+document.addEventListener('pointerdown', e => { if (!$('#modeMenu').hidden && !$('#modeBox').contains(e.target)) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modeMenu').hidden) closeMenu(); });
+function renderMode() {
+  const pl = plMode(), host = isOwner() && S.ready, name = pl && S.game.pl ? S.game.pl.name : 'Jam Session';
+  const b = $('#modeBtn');
+  b.innerHTML = (pl ? ICONS.list : ICONS.jam) + '<span class="mode-name"></span>' + (host ? `<span class="mode-caret">${ICONS.caret}</span>` : '');
+  b.querySelector('.mode-name').textContent = pl ? name : 'Jam Session';
+  b.classList.toggle('ro', !host); b.classList.toggle('pl', pl);
+  b.title = host ? 'Switch between the Jam Session and your playlists'
+    : pl ? 'The host is playing a playlist: just listen and like' : 'Jam Session: DJs add songs, everyone suggests';
+  $('#shuffleBtn').hidden = !(pl && host);
+  $('#shuffleBtn').classList.toggle('on', !!(pl && S.game.pl && S.game.pl.shuffle));
+  $('#shuffleBtn').title = S.game.pl && S.game.pl.shuffle ? 'Shuffle is on (click for the playlist order)' : 'Shuffle';
+  if (!host) closeMenu();
+}
+
+// ---- "Added by": hovering a song shows who added it (only while that person is here) ----
+const byTip = document.createElement('div'); byTip.className = 'by-tip'; byTip.hidden = true; document.body.append(byTip);
+let byTipKey = '';
+function hideBy() { byTip.hidden = true; }
+function showBy(li, id, verb) {
+  if (!id || !everyone().some(p => p.id === id)) { hideBy(); return; }
+  if (byTipKey !== id + verb) {
+    byTipKey = id + verb; byTip.textContent = '';
+    const lab = document.createElement('span'); lab.className = 'by-lab'; lab.textContent = verb; byTip.append(lab);
+    if (id === S.me.id) { const y = document.createElement('b'); y.textContent = 'you'; byTip.append(y); }
+    else {
+      const av = f4t.createClientIframe('avatar', id, { width: '18px', height: '18px' }); av.className = 'by-av'; av.setAttribute('scrolling', 'no');
+      const nm = f4t.createClientIframe('name', id, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', fontWeight: '600',
+                                                    color: '#e5e7eb', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' });
+      nm.className = 'by-nm'; nm.setAttribute('scrolling', 'no');
+      byTip.append(av, nm);
+    }
+  }
+  const r = li.getBoundingClientRect();
+  byTip.hidden = false;
+  byTip.style.left = Math.max(6, Math.min(innerWidth - 230, r.left + 36)) + 'px';
+  byTip.style.top = (r.top - 32 < 4 ? r.bottom + 4 : r.top - 32) + 'px';
+}
+$('#list').addEventListener('mouseover', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  const t = S.game.queue.find(x => x.k === Number(li.dataset.k));
+  showBy(li, t && t.by, 'Added by');
+});
+$('#suggList').addEventListener('mouseover', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  const t = suggs().find(x => x.k === Number(li.dataset.k));
+  showBy(li, t && t.by, 'Suggested by');
+});
+['#list', '#suggList'].forEach(sel => $(sel).addEventListener('mouseleave', hideBy));
+$('#list').addEventListener('scroll', hideBy, { passive: true });
 $('#nowShort').innerHTML = ICONS.shorts + 'Shorts';
 $('#shortTag').innerHTML = ICONS.shorts + 'Shorts';
 // "Copy link" (shows when hovering the video). Free4Talk's frame has allow="" so navigator.clipboard is usually refused:
@@ -672,24 +989,38 @@ function render() {
     }
     fitYt();
   }
+  const pl = plMode();
   $('#sub').textContent = !S.ready ? 'Connecting…'
     : hostGone() ? 'The host closed the app'
-    : item ? `Song ${i + 1} of ${g.queue.length} · ${playing ? 'Playing for everyone' : 'Paused'}`
+    : item ? `Song ${i + 1} of ${g.queue.length}${pl ? ' · Playlist' : ''} · ${playing ? 'Playing for everyone' : 'Paused'}`
+    : pl ? 'Loading the playlist…'
     : canAct ? 'Paste a YouTube link below to start' : 'Waiting for the host or a DJ to add a song';
+  renderMode();
+  // Playlist mode: no link box, no suggestions; a note says why
+  $('#addBar').hidden = pl;
+  $('#plNote').hidden = !pl;
+  if (pl) $('#plNote').textContent = isOwner()
+    ? 'Your playlist is on: only you change songs. Edit it on YouTube; switch back to the Jam Session at the top.'
+    : 'The host is playing a playlist: just listen and enjoy. Likes still count!';
+  $('#list').classList.toggle('pl', pl);
   $('#playBtn').innerHTML = playing ? ICONS.pause : ICONS.play;
   $('#playBtn').disabled = !canAct || !g.queue.length;
   $('#prevBtn').disabled = !canAct || !item;
-  $('#nextBtn').disabled = !canAct || i < 0 || i >= g.queue.length - 1;
+  $('#nextBtn').disabled = !canAct || i < 0 || (i >= g.queue.length - 1 && !(pl && g.queue.length > 1));
   const canType = S.ready && !!ownerId() && !hostGone();   // everyone can paste a link: DJs add, others suggest
   $('#addBtn').disabled = !canType;
   $('#addBtn').textContent = canAct ? 'Add' : 'Suggest';
   $('#urlInput').disabled = !canType;
   syncUrlClear();
-  $('#urlInput').placeholder = canAct ? 'Paste a YouTube link…' : 'Suggest a song (YouTube link)…';
+  $('#urlInput').placeholder = !g.queue.length && canAct ? 'Start here: paste a YouTube link…' : canAct ? 'Paste a YouTube link…' : 'Suggest a song (YouTube link)…';
+  updStart();
   $('#list').classList.toggle('readonly', !canAct);
-  $('#emptyList').textContent = canAct ? 'The queue is empty. Paste a YouTube link above.' : 'The queue is empty. Suggest a song above.';
+  $('#emptyList').textContent = pl ? 'Loading the playlist…' : canAct ? 'Start here: paste a YouTube link above.' : 'The queue is empty. Suggest a song above.';
   renderSuggestions(canAct);
   $('#videoEmpty').hidden = !!item;
+  // No song (e.g. the last one was removed): YouTube's player disappears, so its leftover video can't be clicked and
+  // started outside GEO Player's control
+  $('#video').classList.toggle('no-song', !item);
   // Votes on the playing song
   const votes = (item && item.v) || {}, vals = Object.values(votes), mine = votes[S.me.id] || 0;
   $('#upN').textContent = vals.filter(n => n === 1).length;
@@ -833,7 +1164,8 @@ function renderPeople() {
       + (editable && !me ? (isDj ? '\nClick to stop them changing the music' : 'Click to let them change the music (DJ)') : '');
   });
   $('#peopleCount').textContent = `Listening · ${people.length}`;
-  $('#peopleHint').textContent = !S.ready ? '' : isOwner() ? (people.length > 1 ? 'Click someone to make them DJ' : '')
+  $('#peopleHint').textContent = !S.ready ? '' : plMode() ? (isOwner() ? 'Playlist on: DJs are paused' : 'Playlist on: just listen')
+    : isOwner() ? (people.length > 1 ? 'Click someone to make them DJ' : '')
     : list.includes(S.me.id) ? 'You\'re a DJ' : 'Host & DJs change the music';
 }
 $('#peopleRow').addEventListener('click', e => {
