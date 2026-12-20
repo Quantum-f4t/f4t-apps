@@ -23,6 +23,7 @@ function tvAction(a, fromId) {
   }
   if (a.type === 'CHANNEL') {                  // host or DJ: change the channel
     if (!g.tv || !mayControl(fromId)) return false;
+    if (a.off) { if (!g.tv.ch) return false; g.tv = { ch: null }; setLast(fromId, 'choff'); return true; }   // channel removed: empty screen
     const c = a.ch || {};
     const u = Array.isArray(c.u) ? c.u.filter(x => httpsUrl(x)).slice(0, 4) : [];
     if (typeof c.n !== 'string' || !c.n.trim() || !u.length) return false;
@@ -259,7 +260,11 @@ function buildList() {
     li.append(logoImg(c[2], c[0]), nm);
     if (c[4]) {   // remove from MyTV
       const del = document.createElement('button'); del.type = 'button'; del.className = 'tv-del'; del.innerHTML = ICONS.x; del.title = 'Remove from MyTV';
-      del.addEventListener('click', e => { e.stopPropagation(); saveMyTv(myTv().filter(x => x.u !== c[3][0])); buildList(); });
+      del.addEventListener('click', e => { e.stopPropagation(); saveMyTv(myTv().filter(x => x.u !== c[3][0]));
+        const cur = tvCh();
+        // it was on screen: the host / co-host removing it stops it for everyone (empty screen)
+        if (cur && cur.u.includes(c[3][0]) && iCanControl()) act({ type: 'CHANNEL', off: true });
+        buildList(); });
       li.append(del);
     }
     li.addEventListener('click', () => {

@@ -1007,6 +1007,7 @@ function lastText(L) {
     case 'shoff': return 'Turned shuffle off';
     case 'tvon': return 'Switched to TV';
     case 'tvoff': return 'Switched back to music';
+    case 'choff': return 'Turned the channel off';
     case 'ch': return `Changed the channel to ${q}`;
     default: return '';
   }
