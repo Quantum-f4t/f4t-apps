@@ -115,6 +115,7 @@ function applyAction(a, fromId) {
       const list = djs().filter(x => x !== a.id);
       if (a.on) list.push(a.id);
       g.djs = list;
+      saveDjs();
       break;
     }
     case 'ADD': {
@@ -241,6 +242,8 @@ addEventListener('free4talk:ready', () => {
     // the host left while a playlist was on: open it again (paused), with the Jam Session kept aside
     const lastPl = store.get(MODE_KEY);
     if (myPlayer && lastPl && plById(lastPl)) enterPlaylist(lastPl, { play: false });
+    // the DJs this host picked earlier (today, or for good)
+    if (myPlayer && !djs().length) S.game.djs = loadDjs();
     broadcastState();
   }
   else if (ownerId()) sendTo(ownerId(), { type: 'SYNC_REQUEST' });
@@ -611,6 +614,25 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { 
 let volume = Number(store.get(VOL_KEY) ?? 80), muted = store.get(MUTE_KEY) === '1';
 if (!Number.isFinite(volume)) volume = 80;
 
+// ---- remembered DJs (host's browser only, like the playlist) ----------------------------------------------
+// The host's DJ picks come back when the host reopens the player: until midnight by default, or for good with
+// "Keep DJs for good" (settings ⚙). Free4Talk participant ids last only while the person stays in the room, so it
+// works for people still in this room (or who reopen the app there); someone who rejoins gets a new id.
+const DJ_KEY = 'geoPlayerF4T.djs', DJ_KEEP_KEY = 'geoPlayerF4T.keepDjs';
+const today = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD, local time
+const keepDjs = () => store.get(DJ_KEEP_KEY) === '1';
+function saveDjs() {
+  if (!myPlayer) return;
+  store.set(DJ_KEY, JSON.stringify({ day: today(), ids: djs().slice(-50) }));
+}
+function loadDjs() {
+  try {
+    const d = JSON.parse(store.get(DJ_KEY) || 'null');
+    if (!d || !Array.isArray(d.ids) || !(keepDjs() || d.day === today())) return [];
+    return d.ids.filter(id => typeof id === 'string' && id && id !== S.me.id).slice(-50);
+  } catch (e) { return []; }
+}
+
 // ---- saved queue: every copy keeps the last queue it saw, so the host gets it back after closing the app ----
 // Each person's OWN playlist: saved only while this browser is the HOST (owner), so a playlist you only watched or DJ'd
 // in someone else's player never replaces yours. Songs DJs add to your player are part of yours.
@@ -821,6 +843,7 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  gear: stroke('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'),
 };
 $('#urlClear').innerHTML = ICONS.x;
 // One button beside the link box: its icon follows what's typed. Empty = search + plus (it does both),
@@ -1371,10 +1394,43 @@ function renderPeople() {
       + (editable && !me ? (isDj ? '\nClick to stop them changing the music' : 'Click to let them change the music (DJ)') : '');
   });
   $('#peopleCount').textContent = `Listening · ${people.length}`;
+  $('#setBox').hidden = !editable;
+  if (!editable) closeSettings();
   $('#peopleHint').textContent = !S.ready ? '' : plMode() ? (isOwner() ? 'Playlist on: DJs are paused' : 'Playlist on: just listen')
     : isOwner() ? (people.length > 1 ? 'Click someone to make them DJ' : '')
     : list.includes(S.me.id) ? 'You\'re a DJ' : 'Host & DJs change the music';
 }
+// ---- Host settings: ⚙ at the bottom left, only for the host ----
+function buildSettings() {
+  const m = $('#setMenu'); m.textContent = '';
+  const head = document.createElement('div'); head.className = 'set-head'; head.textContent = 'Host settings'; m.append(head);
+  const row = document.createElement('button'); row.type = 'button'; row.className = 'set-row';
+  row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(keepDjs()));
+  const txt = document.createElement('span'); txt.className = 'mm-txt';
+  const b = document.createElement('b'); b.textContent = 'Keep DJs for good';
+  const sm = document.createElement('small');
+  sm.textContent = keepDjs() ? 'On: the people you make DJ stay DJ until you remove them.'
+    : 'Off: the people you make DJ stay DJ until midnight.';
+  txt.append(b, sm);
+  const sw = document.createElement('span'); sw.className = 'switch' + (keepDjs() ? ' on' : '');
+  row.append(txt, sw);
+  row.addEventListener('click', () => {
+    store.set(DJ_KEEP_KEY, keepDjs() ? '0' : '1'); saveDjs(); buildSettings();
+    status(keepDjs() ? 'Your DJs now stay DJ until you remove them.' : 'Your DJs now stay DJ until midnight.');
+  });
+  const note = document.createElement('div'); note.className = 'set-note';
+  note.textContent = 'Works for people who stay in this room. If someone leaves the room and comes back, make them DJ again.';
+  m.append(row, note);
+}
+const closeSettings = () => { $('#setMenu').hidden = true; $('#setBtn').classList.remove('open'); };
+$('#setBtn').innerHTML = ICONS.gear;
+$('#setBtn').addEventListener('click', () => {
+  if (!$('#setMenu').hidden) { closeSettings(); return; }
+  buildSettings(); $('#setMenu').hidden = false; $('#setBtn').classList.add('open');
+});
+document.addEventListener('pointerdown', e => { if (!$('#setMenu').hidden && !$('#setBox').contains(e.target)) closeSettings(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#setMenu').hidden) closeSettings(); });
+
 $('#peopleRow').addEventListener('click', e => {
   const chip = e.target.closest('.person');
   if (!chip || !isOwner() || chip.dataset.id === S.me.id) return;
