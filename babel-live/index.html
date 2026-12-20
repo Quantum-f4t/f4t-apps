@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Babel Live</title>
+<link rel="icon" href="./icon.png">
+<link rel="stylesheet" href="./style.css?v=20261220b">
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <span class="logo" aria-hidden="true"><img src="./logo.png" alt=""></span>
+    <div class="brand"><h1>Babel Live</h1><div class="tag">Speak. See it in every language.</div></div>
+    <div class="actions">
+      <button type="button" class="icon-btn" id="copyAll" title="Copy everything"></button>
+      <button type="button" class="icon-btn" id="clearAll" title="Clear"></button>
+    </div>
+  </header>
+
+  <!-- Two columns: what is said (left) and its translation (right) -->
+  <section class="sheet">
+    <div class="cols-head">
+      <label class="col-head">
+        <span class="col-label">I speak</span>
+        <select id="fromLang" aria-label="The language you speak"></select>
+      </label>
+      <button type="button" class="swap" id="swapBtn" title="Swap the languages"></button>
+      <label class="col-head">
+        <span class="col-label">Translate to</span>
+        <select id="toLang" aria-label="The language to translate to"></select>
+      </label>
+    </div>
+    <div class="feed" id="feed">
+      <div class="empty" id="empty">
+        <div class="empty-ico" aria-hidden="true"></div>
+        <div class="empty-txt" id="emptyTxt">Press the mic and start talking, or type below.</div>
+      </div>
+    </div>
+    <!-- live line: what you're saying right now, translated as you go -->
+    <div class="row live" id="liveRow" hidden>
+      <div class="cell orig" id="liveOrig"></div>
+      <div class="cell tr" id="liveTr"></div>
+    </div>
+  </section>
+
+  <footer class="bottom">
+    <div class="mic-wrap">
+      <button type="button" class="mic" id="micBtn" title="Start talking"></button>
+      <span class="mic-lang" id="micLang" hidden></span>
+    </div>
+    <div class="type-wrap">
+      <input type="text" id="typeBox" placeholder="Type here and press Enter…" autocomplete="off" spellcheck="true" maxlength="500">
+    </div>
+    <button type="button" class="send" id="sendBtn" title="Send"></button>
+  </footer>
+  <div class="note" id="note" role="status"></div>
+</main>
+<script src="./free4talk.js?v=20261220b"></script>
+<script src="./main.js?v=20261220b"></script>
+</body>
+</html>
