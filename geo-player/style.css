@@ -199,6 +199,12 @@ button svg { width: 18px; height: 18px; flex: none; }
 
 .seek { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .seek span { min-width: 28px; flex: none; }
+.seek { position: relative; }
+/* time at the mouse over the timeline */
+.seek .seek-tip { position: absolute; bottom: calc(100% + 7px); min-width: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 6px;
+                  background: #2a2f3a; border: 1px solid var(--border); box-shadow: 0 4px 12px rgba(0,0,0,.45); color: #f3f4f6;
+                  font-size: 11.5px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 6; }
+.seek .seek-tip[hidden] { display: none; }
 #dur { text-align: right; }
 
 input[type=range] {
@@ -318,7 +324,8 @@ body.start-here #emptyList::before { content: '↑'; display: block; font-size: 
 @media (prefers-reduced-motion: reduce) { body.start-here .url-wrap::after, body.start-here #emptyList::before { animation: none; } }
 /* Playlist mode: a note in place of the link box; songs can't be removed or moved */
 .pl-note { font-size: 12.5px; line-height: 1.4; color: #c7cbff; padding: 9px 11px; border-radius: 10px;
-           background: rgba(139,147,255,.1); border: 1px solid rgba(139,147,255,.28); }
+           background: rgba(139,147,255,.1); border: 1px solid rgba(139,147,255,.28); transition: opacity .5s; }
+.pl-note.gone { opacity: 0; }
 #list.pl .del, #list.pl .pn { display: none; }
 /* Mode switch, top right of the queue column */
 .mode { position: relative; margin-left: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -364,9 +371,11 @@ body.start-here #emptyList::before { content: '↑'; display: block; font-size: 
 .mm-msg.err { color: var(--danger); }
 .mm-tip { font-size: 11px; line-height: 1.4; color: var(--muted); margin-top: 8px; }
 /* "Added by" bubble (hovering a song) */
-.by-tip { position: fixed; z-index: 50; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 9px; border-radius: 999px;
-          background: #2a2f3a; border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,.5); font-size: 12px; color: var(--muted);
-          pointer-events: none; }
+.by-tip { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 6px; max-width: min(340px, calc(100vw - 12px));
+          padding: 7px 10px; border-radius: 10px; background: #2a2f3a; border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,.5);
+          font-size: 12px; color: var(--muted); pointer-events: none; }
+.tip-title { color: #f3f4f6; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+.by-row { display: flex; align-items: center; gap: 6px; height: 18px; }
 .by-tip[hidden] { display: none; }
 .by-tip b { color: #e5e7eb; font-weight: 600; }
 .by-av { width: 18px; height: 18px; border: 0; border-radius: 50%; overflow: hidden; flex: none; pointer-events: none; }

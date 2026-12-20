@@ -699,6 +699,18 @@ seekBar.addEventListener('input', () => {
   paintRange(seekBar, p * 100);
   $('#cur').textContent = fmt(p * duration());
 });
+// Hovering the timeline shows the time at the mouse (e.g. 2:13), so you know where a click will jump
+const seekTip = $('#seekTip');
+function showSeekTip(x) {
+  const d = duration();
+  if (!d || seekBar.disabled) { seekTip.hidden = true; return; }
+  const r = seekBar.getBoundingClientRect(), f = Math.max(0, Math.min(1, (x - r.left - 6) / Math.max(1, r.width - 12)));   // 12px thumb
+  seekTip.textContent = fmt(f * d);
+  seekTip.hidden = false;
+  seekTip.style.left = (x - seekBar.parentElement.getBoundingClientRect().left) + 'px';
+}
+seekBar.addEventListener('pointermove', e => showSeekTip(e.clientX));
+seekBar.addEventListener('pointerleave', () => { seekTip.hidden = true; });
 seekBar.addEventListener('change', () => {
   seeking = false;
   const d = duration();
@@ -814,40 +826,54 @@ function renderMode() {
   if (!host) closeMenu();
 }
 
-// ---- "Added by": hovering a song shows who added it (only while that person is here) ----
+// ---- Hover card: the full title (when it's cut off) + who added / suggested the song (while they're here) ----
+// Our own bubble instead of the browser tooltip: it wraps long titles and always stays inside the app window.
 const byTip = document.createElement('div'); byTip.className = 'by-tip'; byTip.hidden = true; document.body.append(byTip);
 let byTipKey = '';
 function hideBy() { byTip.hidden = true; }
-function showBy(li, id, verb) {
-  if (!id || !everyone().some(p => p.id === id)) { hideBy(); return; }
-  if (byTipKey !== id + verb) {
-    byTipKey = id + verb; byTip.textContent = '';
-    const lab = document.createElement('span'); lab.className = 'by-lab'; lab.textContent = verb; byTip.append(lab);
-    if (id === S.me.id) { const y = document.createElement('b'); y.textContent = 'you'; byTip.append(y); }
-    else {
-      const av = f4t.createClientIframe('avatar', id, { width: '18px', height: '18px' }); av.className = 'by-av'; av.setAttribute('scrolling', 'no');
-      const nm = f4t.createClientIframe('name', id, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', fontWeight: '600',
-                                                    color: '#e5e7eb', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' });
-      nm.className = 'by-nm'; nm.setAttribute('scrolling', 'no');
-      byTip.append(av, nm);
+const cutOff = el => !!el && el.scrollWidth > el.clientWidth + 1;
+function showTip(anchor, title, id, verb) {
+  const who = id && everyone().some(p => p.id === id) ? id : null;
+  if (!title && !who) { hideBy(); return; }
+  const key = title + '|' + (who || '') + '|' + verb;
+  if (byTipKey !== key) {
+    byTipKey = key; byTip.textContent = '';
+    if (title) { const tt = document.createElement('div'); tt.className = 'tip-title'; tt.textContent = title; byTip.append(tt); }
+    if (who) {
+      const row = document.createElement('div'); row.className = 'by-row';
+      const lab = document.createElement('span'); lab.className = 'by-lab'; lab.textContent = verb; row.append(lab);
+      if (who === S.me.id) { const y = document.createElement('b'); y.textContent = 'you'; row.append(y); }
+      else {
+        const av = f4t.createClientIframe('avatar', who, { width: '18px', height: '18px' }); av.className = 'by-av'; av.setAttribute('scrolling', 'no');
+        const nm = f4t.createClientIframe('name', who, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', fontWeight: '600',
+                                                       color: '#e5e7eb', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' });
+        nm.className = 'by-nm'; nm.setAttribute('scrolling', 'no');
+        row.append(av, nm);
+      }
+      byTip.append(row);
     }
   }
-  const r = li.getBoundingClientRect();
   byTip.hidden = false;
-  byTip.style.left = Math.max(6, Math.min(innerWidth - 230, r.left + 36)) + 'px';
-  byTip.style.top = (r.top - 32 < 4 ? r.bottom + 4 : r.top - 32) + 'px';
+  const r = anchor.getBoundingClientRect(), w = byTip.offsetWidth, hh = byTip.offsetHeight;
+  byTip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + 30)) + 'px';
+  const top = r.top - hh - 6 >= 4 ? r.top - hh - 6 : r.bottom + 6;
+  byTip.style.top = Math.max(4, Math.min(innerHeight - hh - 4, top)) + 'px';
 }
+const rowTip = (li, t, verb) => { const nm = li.querySelector('.name'); showTip(li, t && cutOff(nm) ? titleOf(t) : '', t && t.by, verb); };
 $('#list').addEventListener('mouseover', e => {
   const li = e.target.closest('li'); if (!li) return;
-  const t = S.game.queue.find(x => x.k === Number(li.dataset.k));
-  showBy(li, t && t.by, 'Added by');
+  rowTip(li, S.game.queue.find(x => x.k === Number(li.dataset.k)), 'Added by');
 });
 $('#suggList').addEventListener('mouseover', e => {
   const li = e.target.closest('li'); if (!li) return;
-  const t = suggs().find(x => x.k === Number(li.dataset.k));
-  showBy(li, t && t.by, 'Suggested by');
+  rowTip(li, suggs().find(x => x.k === Number(li.dataset.k)), 'Suggested by');
 });
-['#list', '#suggList'].forEach(sel => $(sel).addEventListener('mouseleave', hideBy));
+$('#title').addEventListener('mouseenter', () => { const it = curItem(); if (it && cutOff($('#title'))) showTip($('#title'), titleOf(it), it.by, 'Added by'); });
+$('#upNext').addEventListener('mouseenter', () => {
+  const i = curIndex(), nx = i >= 0 ? S.game.queue[i + 1] : null;
+  if (nx) showTip($('#upNext'), cutOff($('#upNextName')) ? titleOf(nx) : '', nx.by, 'Added by');
+});
+['#list', '#suggList', '#title', '#upNext'].forEach(sel => $(sel).addEventListener('mouseleave', hideBy));
 $('#list').addEventListener('scroll', hideBy, { passive: true });
 $('#nowShort').innerHTML = ICONS.shorts + 'Shorts';
 $('#shortTag').innerHTML = ICONS.shorts + 'Shorts';
@@ -968,7 +994,7 @@ function status(text, err = false) {
 }
 function note(text, warn = false) { const el = $('#note'); el.textContent = text; el.classList.toggle('warn', warn); }
 
-let rosterKey = '', listKey = '';
+let rosterKey = '', listKey = '', plNoteKey = '', plNoteTimer = 0;
 function render() {
   const g = S.game, item = curItem(), i = curIndex();
   const canAct = iCanControl();
@@ -998,7 +1024,14 @@ function render() {
   renderMode();
   // Playlist mode: no link box, no suggestions; a note says why
   $('#addBar').hidden = pl;
-  $('#plNote').hidden = !pl;
+  // the note shows for 6 s when a playlist starts, then fades away
+  const nk = pl && g.pl ? g.pl.lid : '';
+  if (nk !== plNoteKey) {
+    plNoteKey = nk; clearTimeout(plNoteTimer);
+    const n = $('#plNote');
+    n.classList.remove('gone'); n.hidden = !nk;
+    if (nk) plNoteTimer = setTimeout(() => { n.classList.add('gone'); plNoteTimer = setTimeout(() => { n.hidden = true; }, 600); }, 6000);
+  }
   if (pl) $('#plNote').textContent = isOwner()
     ? 'Your playlist is on: only you change songs. Edit it on YouTube; switch back to the Jam Session at the top.'
     : 'The host is playing a playlist: just listen and enjoy. Likes still count!';
@@ -1045,7 +1078,7 @@ function render() {
       const th = document.createElement('span'); th.className = 'thumb';
       const img = document.createElement('img'); img.loading = 'lazy'; img.alt = '';
       img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img); markShort(th, t);
-      const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t); name.title = titleOf(t);
+      const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t);
       const del = document.createElement('button'); del.className = 'del'; del.title = 'Remove'; del.innerHTML = ICONS.x;
       li.append(num, th, name);
       const ci = g.queue.findIndex(x => x.k === g.cur);
@@ -1074,7 +1107,7 @@ function render() {
     const src = `https://i.ytimg.com/vi/${next.id}/mqdefault.jpg`;
     if ($('#upNextImg').getAttribute('src') !== src) $('#upNextImg').src = src;
     markShort($('#upNextImg').parentElement, next);
-    $('#upNextName').textContent = titleOf(next); $('#upNextName').title = titleOf(next);
+    $('#upNextName').textContent = titleOf(next);
   }
 
   renderPeople();
@@ -1099,7 +1132,7 @@ function renderSuggestions(canAct) {
     const li = document.createElement('li'); li.dataset.k = t.k;
     const th = document.createElement('span'); th.className = 'thumb';
     const img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img); markShort(th, t);
-    const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t); name.title = titleOf(t);
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t);
     li.append(th, name);
     if (t.by === S.me.id) { const me = document.createElement('span'); me.className = 'by-me'; me.textContent = 'yours'; li.append(me); }
     if (canAct) {

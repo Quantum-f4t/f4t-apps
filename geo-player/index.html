@@ -6,7 +6,7 @@
 <!-- Free4Talk loads apps with referrerpolicy="no-referrer"; YouTube needs to know which site embeds it (Error 153 otherwise). -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>GEO Player</title>
-<link rel="stylesheet" href="./style.css?v=20261219s">
+<link rel="stylesheet" href="./style.css?v=20261220a">
 </head>
 <body>
 <main class="card">
@@ -36,6 +36,7 @@
       <span id="cur">0:00</span>
       <input type="range" id="seekBar" min="0" max="1000" value="0" disabled aria-label="Seek">
       <span id="dur">0:00</span>
+      <span class="seek-tip" id="seekTip" hidden></span>
     </div>
     <!-- Votes on the playing song: everyone sees the counts and a burst of hearts / thumbs down when someone votes -->
     <div class="votes">
@@ -106,7 +107,7 @@
     <div class="up-next-row"><span class="thumb"><img id="upNextImg" alt=""></span><span class="name" id="upNextName"></span></div>
   </section>
 </main>
-<script src="./free4talk.js?v=20261219s"></script>
-<script src="./main.js?v=20261219s"></script>
+<script src="./free4talk.js?v=20261220a"></script>
+<script src="./main.js?v=20261220a"></script>
 </body>
 </html>
