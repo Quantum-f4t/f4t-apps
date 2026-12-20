@@ -194,7 +194,7 @@ $('#tvSound').addEventListener('click', () => {
 async function loadDir() {
   if (tvDir || tvDirLoading) return;
   tvDirLoading = true;
-  try { const r = await fetch('./tv.json?v=20261220c'); tvDir = await r.json(); }
+  try { const r = await fetch('./tv.json?v=20261220d'); tvDir = await r.json(); }
   catch (e) { tvDir = null; $('#tvList').textContent = ''; $('#tvEmpty').textContent = 'The channel list couldn\'t be loaded.'; $('#tvEmpty').hidden = false; }
   tvDirLoading = false;
   buildCats(); buildList();
