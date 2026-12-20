@@ -667,16 +667,23 @@ async function fetchTitle(id) {
     return typeof j.title === 'string' ? j.title : '';
   } catch (e) { return ''; }
 }
+// a link adds (or suggests) the video; words search YouTube
 async function addFromInput() {
   const input = $('#urlInput');
   const text = input.value;
-  if (!text.trim()) return;
+  if (!text.trim()) { input.focus(); return; }
   const id = parseYt(text);
-  const sh = /youtube\.com\/shorts\//i.test(text);   // a Shorts link: shown vertical (9:16) with the Shorts icon
   if (!id) {
-    status(/[?&]list=/.test(text) ? 'Playlist links aren\'t supported. Paste one video link.' : 'That doesn\'t look like a YouTube video link.', true);
+    if (/[?&]list=/.test(text)) { status('Playlist links aren\'t supported. Paste one video link.', true); return; }
+    if (/^\s*(https?:\/\/|www\.)/i.test(text)) { status('That doesn\'t look like a YouTube video link.', true); return; }
+    runSearch(text);
     return;
   }
+  // a Shorts link: shown vertical (9:16) with the Shorts icon
+  addVideo(id, { sh: /youtube\.com\/shorts\//i.test(text) });
+}
+async function addVideo(id, { sh = false, title: knownTitle = '' } = {}) {
+  const input = $('#urlInput');
   const suggest = !iCanControl();
   if (S.game.queue.some(t => t.id === id) || suggs().some(t => t.id === id)) {
     status(suggest ? 'That song is already in the queue or suggested.' : 'That song is already in the queue (or suggested: add it from Suggestions).', true);
@@ -685,19 +692,23 @@ async function addFromInput() {
   if (suggest && suggs().some(t => t.by === S.me.id)) { status('You already have a song waiting. When the host or a DJ picks it (or you remove it with ✕), you can suggest another.', true); return; }
   input.value = '';
   syncUrlClear();
+  closeSearch();
   $('#addBtn').disabled = true;
   status(suggest ? 'Suggesting…' : 'Adding…');
-  const title = await fetchTitle(id);
+  const title = knownTitle || await fetchTitle(id);
   act({ type: suggest ? 'SUGGEST' : 'ADD', id, title, ...(sh ? { sh: true } : {}) });
   status(suggest ? 'Suggested! The host or a DJ can add it to the queue.' : '');
   render();
 }
 $('#addBtn').addEventListener('click', addFromInput);
-$('#urlInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addFromInput(); } });
+$('#urlInput').addEventListener('keydown', e => {
+  if (searchKeys(e)) return;
+  if (e.key === 'Enter') { e.preventDefault(); addFromInput(); }
+});
 // ✕ in the link box: shown only when there's text; clears it (and any "wrong link" message) and keeps the cursor there
 const syncUrlClear = () => { $('#urlClear').hidden = !$('#urlInput').value || $('#urlInput').disabled; };
 $('#urlInput').addEventListener('input', syncUrlClear);
-$('#urlClear').addEventListener('click', () => { $('#urlInput').value = ''; status(''); syncUrlClear(); $('#urlInput').focus(); });
+$('#urlClear').addEventListener('click', () => { $('#urlInput').value = ''; status(''); syncUrlClear(); closeSearch(); $('#urlInput').focus(); });
 
 $('#playBtn').addEventListener('click', () => act({ type: S.game.playing ? 'PAUSE' : 'PLAY' }));
 $('#ytShield').addEventListener('click', () => { if (iCanControl()) act({ type: S.game.playing ? 'PAUSE' : 'PLAY' }); });
@@ -759,6 +770,7 @@ const ICONS = {
   vol: stroke('M11 5 6 9H3v6h3l5 4V5z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'),
   mute: stroke('M11 5 6 9H3v6h3l5 4V5z', 'M22 9l-6 6', 'M16 9l6 6'),
   x: stroke('M18 6 6 18', 'M6 6l12 12'),
+  search: stroke('M21 21l-4.3-4.3', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z'),
   plus: stroke('M12 5v14', 'M5 12h14'),
   expand: stroke('M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'),
   playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 11h12M4 16h6"/><path d="M14.5 14v7l5.5-3.5z" fill="currentColor" stroke-linejoin="round"/></svg>',
@@ -772,6 +784,7 @@ const ICONS = {
   caret: stroke('m6 9 6 6 6-6'),
 };
 $('#urlClear').innerHTML = ICONS.x;
+$('#searchBtn').innerHTML = ICONS.search;
 $('#shuffleBtn').innerHTML = ICONS.shuffle;
 $('#shuffleBtn').addEventListener('click', toggleShuffle);
 // "Start here": an empty app makes the link box glow until someone clicks into it or pastes a link
@@ -1080,20 +1093,8 @@ $('#fullBtn').addEventListener('click', () => {
   store.set(FULL_KEY, on ? '1' : '0');
   applyFull(on);
 });
-// Compact list: personal view setting, remembered in this browser
-const COMPACT_KEY = 'geoPlayerF4T.compact';
-function applyCompact(on) {
-  document.body.classList.toggle('compact', on);
-  const b = $('#compactBtn');
-  b.classList.toggle('on', on);
-  b.title = on ? 'Regular list (only for you)' : 'Compact list (only for you)';
-}
-applyCompact(store.get(COMPACT_KEY) !== '0');   // compact is the default; only someone who switched it off gets the roomy list
-$('#compactBtn').addEventListener('click', () => {
-  const on = !document.body.classList.contains('compact');
-  store.set(COMPACT_KEY, on ? '1' : '0');
-  applyCompact(on);
-});
+// the list is always compact (the switch was replaced by the search button)
+document.body.classList.add('compact');
 $('#prevBtn').innerHTML = ICONS.prev;
 $('#nextBtn').innerHTML = ICONS.next;
 
@@ -1162,13 +1163,15 @@ function render() {
   $('#nextBtn').disabled = !canAct || i < 0 || (i >= g.queue.length - 1 && !(pl && g.queue.length > 1));
   const canType = S.ready && !!ownerId() && !hostGone();   // everyone can paste a link: DJs add, others suggest
   $('#addBtn').disabled = !canType;
+  $('#searchBtn').disabled = !canType;
   $('#addBtn').textContent = canAct ? 'Add' : 'Suggest';
   $('#urlInput').disabled = !canType;
   syncUrlClear();
-  $('#urlInput').placeholder = !g.queue.length && canAct ? 'Start here: paste a YouTube link…' : canAct ? 'Paste a YouTube link…' : 'Suggest a song (YouTube link)…';
+  $('#urlInput').placeholder = !g.queue.length && canAct ? 'Start here: search a song or paste a link…' : canAct ? 'Search a song or paste a YouTube link…' : 'Suggest a song: search or paste a link…';
+  if (!canType) closeSearch();
   updStart();
   $('#list').classList.toggle('readonly', !canAct);
-  $('#emptyList').textContent = pl ? 'Loading the playlist…' : canAct ? 'Start here: paste a YouTube link above.' : 'The queue is empty. Suggest a song above.';
+  $('#emptyList').textContent = pl ? 'Loading the playlist…' : canAct ? 'Start here: search a song or paste a YouTube link above.' : 'The queue is empty. Suggest a song above.';
   renderSuggestions(canAct);
   $('#videoEmpty').hidden = !!item;
   // No song (e.g. the last one was removed): YouTube's player disappears, so its leftover video can't be clicked and
@@ -1393,3 +1396,99 @@ setInterval(() => {
 applyVolume();
 f4t.sendReady();
 render();
+
+// ---- YouTube search (free public Piped / Invidious servers, no key) ---------------------------------------------
+// They come and go, so we try them in turn and remember the last one that answered.
+const SEARCH_HOSTS = [
+  ['piped', 'https://api.piped.private.coffee'], ['piped', 'https://pipedapi.ducks.party'], ['piped', 'https://pipedapi.orangenet.cc'],
+  ['inv', 'https://invidious.f5.si'], ['inv', 'https://iv.melmac.space'], ['piped', 'https://pipedapi.kavin.rocks'],
+];
+const SEARCH_KEY = 'geoPlayerF4T.searchHost';
+var searchSeq = 0, searchSel = -1, searchItems = [];   // var: render() may close the search before this line runs
+async function searchHost([kind, base], q) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const url = kind === 'piped' ? `${base}/search?q=${encodeURIComponent(q)}&filter=videos` : `${base}/api/v1/search?q=${encodeURIComponent(q)}&type=video`;
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const raw = kind === 'piped' ? (j && j.items) : j;
+    if (!Array.isArray(raw)) return null;
+    return raw.map(v => kind === 'piped'
+      ? { id: (String(v.url || '').match(/v=([\w-]{11})/) || [])[1], title: v.title, by: v.uploaderName, len: v.duration, sh: !!v.isShort }
+      : { id: v.videoId, title: v.title, by: v.author, len: v.lengthSeconds, sh: false })
+      .filter(v => v.id && YT_ID.test(v.id) && typeof v.title === 'string' && v.len > 0);
+  } catch (e) { return null; } finally { clearTimeout(timer); }
+}
+async function ytSearch(q) {
+  const last = store.get(SEARCH_KEY);
+  const hosts = [...SEARCH_HOSTS].sort((a, b) => (b[1] === last) - (a[1] === last));
+  for (const h of hosts) {
+    const res = await searchHost(h, q);
+    if (res && res.length) { store.set(SEARCH_KEY, h[1]); return res.slice(0, 8); }
+  }
+  return null;
+}
+function closeSearch() { searchSeq++; searchItems = []; searchSel = -1; const d = $('#searchDrop'); d.hidden = true; d.textContent = ''; }
+function searchMsg(text) {
+  const d = $('#searchDrop'); d.textContent = '';
+  const m = document.createElement('div'); m.className = 'sd-msg'; m.textContent = text; d.append(m); d.hidden = false;
+}
+async function runSearch(q) {
+  q = q.trim().slice(0, 120);
+  if (!q) return;
+  status('');
+  const seq = ++searchSeq;
+  searchMsg('Searching YouTube…');
+  const res = await ytSearch(q);
+  if (seq !== searchSeq) return;
+  if (!res) { searchMsg('Search isn\'t available right now. Paste a YouTube link instead.'); return; }
+  const d = $('#searchDrop'); d.textContent = '';
+  searchItems = res; searchSel = -1;
+  const suggest = !iCanControl();
+  res.forEach((v, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sd-item'; b.setAttribute('role', 'option');
+    const th = document.createElement('span'); th.className = 'sd-thumb';
+    const img = document.createElement('img'); img.alt = ''; img.src = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`; th.append(img);
+    const tx = document.createElement('span'); tx.className = 'sd-text';
+    const t = document.createElement('span'); t.className = 'sd-title'; t.textContent = v.title;
+    const m = document.createElement('span'); m.className = 'sd-meta'; m.textContent = [v.by, fmt(v.len)].filter(Boolean).join(' · ');
+    tx.append(t, m);
+    const add = document.createElement('span'); add.className = 'sd-add'; add.textContent = suggest ? 'Suggest' : 'Add';
+    b.append(th, tx, add);
+    b.title = v.title;
+    b.addEventListener('mousedown', e => e.preventDefault());   // keep the focus in the box
+    b.addEventListener('click', () => pickResult(i));
+    d.append(b);
+  });
+  d.hidden = false;
+}
+function pickResult(i) {
+  const v = searchItems[i]; if (!v) return;
+  addVideo(v.id, { sh: v.sh, title: v.title });
+}
+// arrows move through the results, Enter picks, Escape closes
+function searchKeys(e) {
+  const d = $('#searchDrop');
+  if (d.hidden) return false;
+  if (e.key === 'Escape') { e.preventDefault(); closeSearch(); return true; }
+  const items = [...d.querySelectorAll('.sd-item')];
+  if (!items.length) return false;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    searchSel = (searchSel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items.forEach((el, k) => el.classList.toggle('sel', k === searchSel));
+    items[searchSel].scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+  if (e.key === 'Enter' && searchSel >= 0) { e.preventDefault(); pickResult(searchSel); return true; }
+  return false;
+}
+$('#searchBtn').addEventListener('click', () => {
+  const v = $('#urlInput').value;
+  if (!v.trim() || parseYt(v)) { if (parseYt(v)) addFromInput(); else { $('#urlInput').focus(); status('Type a song or artist, then press Enter.'); } return; }
+  runSearch(v);
+});
+// typing new words closes old results; clicking outside closes them
+$('#urlInput').addEventListener('input', () => { if (!$('#searchDrop').hidden) closeSearch(); });
+document.addEventListener('mousedown', e => { if (!e.target.closest('#addBar')) closeSearch(); });
