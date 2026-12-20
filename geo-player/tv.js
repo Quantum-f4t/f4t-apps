@@ -5,11 +5,13 @@
 // Each copy plays the channel's HLS stream itself (hls.js; Safari plays HLS natively) at the live edge, so everyone
 // sees the same thing within a few seconds. Free4Talk's iframe allows no autoplay with sound: the picture starts
 // muted and one tap on "Tap for sound" (a click in OUR page) turns the sound on for the rest of the visit.
+// Raw MPEG-TS links (.ts, or a link without .m3u8) play with mpegts.js, loaded only when needed.
 const HLS_SRC = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js';
+const TS_SRC = 'https://cdn.jsdelivr.net/npm/mpegts.js@1.8.2/dist/mpegts.min.js';
 const tvOn = () => !!S.game.tv;
 const tvCh = () => (S.game.tv && S.game.tv.ch) || null;
 let tvVid = $('#tvVideo');   // replaced by a fresh <video> on every channel switch (freshVideo)
-let tvSoundOn = false, tvHls = null, tvKey = '', tvTry = 0, tvState = 'idle', tvDir = null, tvDirLoading = false, tvCat = 'All';
+let tvSoundOn = false, tvHls = null, tvTs = null, tvTries = [], tvKey = '', tvTry = 0, tvState = 'idle', tvDir = null, tvDirLoading = false, tvCat = 'All';
 
 // ---- owner: TV actions (called from applyAction) ----
 const httpsUrl = (u, max = 500) => typeof u === 'string' && u.length <= max && /^https:\/\/[^\s"'<>]+$/.test(u);
@@ -35,14 +37,39 @@ function tvAction(a, fromId) {
 }
 
 // ---- playing the stream (every copy) ----
-function loadHls() {
-  if (window.Hls) return Promise.resolve();
+function loadLib(src, ready) {
+  if (ready()) return Promise.resolve();
   return new Promise((ok, fail) => {
-    const sc = document.createElement('script'); sc.src = HLS_SRC; sc.onload = ok; sc.onerror = fail; document.head.append(sc);
+    const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = fail; document.head.append(sc);
   });
 }
-function tvStop() {
+const loadHls = () => loadLib(HLS_SRC, () => window.Hls);
+const loadTs = () => loadLib(TS_SRC, () => window.mpegts);
+// which player to try for a link: .m3u8 = HLS, .ts = MPEG-TS, anything else = HLS first, then MPEG-TS
+function tvKinds(url) {
+  let p = url; try { p = new URL(url).pathname; } catch (e) {}
+  if (/\.m3u8?$/i.test(p)) return ['hls'];
+  if (/\.(ts|mts|m2ts|mpegts)$/i.test(p)) return ['ts'];
+  return ['hls', 'ts'];
+}
+// a link with no telling extension: ask the server what it sends (headers only, then hang up)
+async function tvSniff(url) {
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 6000);
+  try {
+    const r = await fetch(url, { signal: ac.signal, referrerPolicy: 'no-referrer' });
+    const type = (r.headers.get('content-type') || '').toLowerCase();
+    ac.abort();
+    if (/mpegurl/.test(type)) return ['hls'];
+    if (/mp2t|mpegts|video\/mpeg|octet-stream/.test(type)) return ['ts', 'hls'];
+  } catch (e) {} finally { clearTimeout(timer); }
+  return ['hls', 'ts'];
+}
+function tvDrop() {
   if (tvHls) { try { tvHls.destroy(); } catch (e) {} tvHls = null; }
+  if (tvTs) { try { tvTs.destroy(); } catch (e) {} tvTs = null; }
+}
+function tvStop() {
+  tvDrop();
   tvVid.pause(); tvVid.removeAttribute('src'); tvVid.load();
   // a brand-new <video>: captions of the previous channel can't stay on screen (emptying the old tracks wasn't enough)
   freshVideo();
@@ -53,14 +80,20 @@ async function tvPlay(ch) {
   const key = ch.n + '|' + ch.u.join(' ');
   if (key === tvKey) return;
   tvStop(); tvKey = key; tvTry = 0;
+  tvState = 'loading'; renderTvBits();
+  const kinds = await Promise.all(ch.u.map(url => tvKinds(url).length > 1 ? tvSniff(url) : tvKinds(url)));
+  if (key !== tvKey) return;
+  tvTries = ch.u.flatMap((url, i) => kinds[i].map(kind => ({ url, kind })));
   tvStart(ch, key);
 }
 async function tvStart(ch, key) {
   if (key !== tvKey) return;
-  const url = ch.u[tvTry];
-  if (!url) { tvState = 'error'; tvMsg('This channel isn\'t working right now. Try another one.'); renderTvBits(); return; }
+  const t = tvTries[tvTry];
+  if (!t) { tvState = 'error'; tvMsg('This channel isn\'t working right now. Try another one.'); renderTvBits(); return; }
+  const url = t.url;
   tvState = 'loading'; tvMsg(''); renderTvBits();
-  const next = () => { if (key !== tvKey) return; tvTry++; if (tvHls) { try { tvHls.destroy(); } catch (e) {} tvHls = null; } tvStart(ch, key); };
+  const next = () => { if (key !== tvKey) return; tvTry++; tvDrop(); tvStart(ch, key); };
+  if (t.kind === 'ts') { tvStartTs(url, key, next); return; }
   try { await loadHls(); } catch (e) {}
   if (key !== tvKey) return;
   if (window.Hls && Hls.isSupported()) {
@@ -77,6 +110,21 @@ async function tvStart(ch, key) {
     tvVid.onerror = () => next();
     tvGo();
   } else { tvState = 'error'; tvMsg('This browser can\'t play live TV.'); renderTvBits(); }
+}
+// raw MPEG-TS: mpegts.js turns the stream into something the <video> can play, staying near the live edge
+async function tvStartTs(url, key, next) {
+  try { await loadTs(); } catch (e) {}
+  if (key !== tvKey) return;
+  if (!window.mpegts || !mpegts.isSupported()) { next(); return; }   // e.g. older iPhones: no way to play raw TS
+  const p = mpegts.createPlayer({ type: 'mpegts', isLive: true, url },
+    { enableStashBuffer: false, liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 8, liveBufferLatencyMinRemain: 2 });
+  tvTs = p;
+  let started = false;
+  p.on(mpegts.Events.ERROR, () => { if (p === tvTs) next(); });
+  p.on(mpegts.Events.MEDIA_INFO, () => { if (p === tvTs && !started) { started = true; tvGo(); } });
+  // nothing playable after 15 s (wrong format, or a dead stream that never errors): try the next link
+  setTimeout(() => { if (p === tvTs && !started) next(); }, 15000);
+  p.attachMediaElement(tvVid); p.load();
 }
 function tvGo() {
   tvApplyVolume();
@@ -226,8 +274,12 @@ function myTv() {
 }
 const saveMyTv = list => store.set(MYTV_KEY, JSON.stringify(list.slice(0, 50)));
 function addMyTv() {
-  const url = $('#tvSearch').value.trim();
-  if (!httpsUrl(url)) { status('Only https:// links can play here (http:// is blocked by the browser).', true); return; }
+  let url = $('#tvSearch').value.trim();
+  // http:// can't play inside an https page (the browser blocks it): try the same link as https://
+  const wasHttp = /^http:\/\//i.test(url);
+  if (wasHttp) url = 'https://' + url.slice(7).replace(/^([^/?#]+):80(?=[/?#]|$)/, '$1');   // :80 is http's port
+  if (!httpsUrl(url)) { status('That link can\'t be used here.', true); return; }
+  const note = wasHttp ? ' Changed to https:// (browsers block http:// here): if it doesn\'t play, that server has no https.' : '';
   const list = myTv();
   let name = $('#tvAddName').value.trim().slice(0, 60);
   if (!name) { try { name = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { name = 'My channel'; } }
@@ -235,8 +287,8 @@ function addMyTv() {
   saveMyTv(list);
   $('#tvSearch').value = ''; $('#tvAddName').value = '';
   tvCat = 'MyTV'; buildCats(); buildList();
-  if (iCanControl()) { act({ type: 'CHANNEL', ch: { n: name, k: 'MyTV', l: '', u: [url] } }); status(`“${name}” saved to MyTV and on for everyone.`); }
-  else status(`“${name}” saved to your MyTV. Only the host and co‑hosts can put it on for everyone.`);
+  if (iCanControl()) { act({ type: 'CHANNEL', ch: { n: name, k: 'MyTV', l: '', u: [url] } }); status(`“${name}” saved to MyTV and on for everyone.` + note); }
+  else status(`“${name}” saved to your MyTV. Only the host and co‑hosts can put it on for everyone.` + note);
 }
 $('#tvAddBtn').addEventListener('click', addMyTv);
 $('#tvAddName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addMyTv(); } });
@@ -275,7 +327,7 @@ function buildList() {
   });
   $('#tvEmpty').hidden = rows.length > 0 || link;
   $('#tvEmpty').textContent = q ? `No channel called “${raw}”.`
-    : tvCat === 'MyTV' ? 'Paste a live TV link (https://… .m3u8) in the search box to add your own channel.' : 'No channels here.';
+    : tvCat === 'MyTV' ? 'Paste a live TV link (.m3u8 or MPEG-TS) in the search box to add your own channel.' : 'No channels here.';
 }
 $('#tvSearch').addEventListener('input', buildList);
 $('#tvSearch').addEventListener('keydown', e => {
