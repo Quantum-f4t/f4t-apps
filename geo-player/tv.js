@@ -8,7 +8,7 @@
 const HLS_SRC = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js';
 const tvOn = () => !!S.game.tv;
 const tvCh = () => (S.game.tv && S.game.tv.ch) || null;
-const tvVid = $('#tvVideo');
+let tvVid = $('#tvVideo');   // replaced by a fresh <video> on every channel switch (freshVideo)
 let tvSoundOn = false, tvHls = null, tvKey = '', tvTry = 0, tvState = 'idle', tvDir = null, tvDirLoading = false, tvCat = 'All';
 
 // ---- owner: TV actions (called from applyAction) ----
@@ -43,8 +43,8 @@ function loadHls() {
 function tvStop() {
   if (tvHls) { try { tvHls.destroy(); } catch (e) {} tvHls = null; }
   tvVid.pause(); tvVid.removeAttribute('src'); tvVid.load();
-  // captions left by the previous channel would stay on screen: turn every track off and empty it
-  for (const t of tvVid.textTracks) { t.mode = 'disabled'; try { while (t.cues && t.cues.length) t.removeCue(t.cues[0]); } catch (e) {} }
+  // a brand-new <video>: captions of the previous channel can't stay on screen (emptying the old tracks wasn't enough)
+  freshVideo();
   tvKey = ''; tvState = 'idle';
 }
 function tvMsg(text) { $('#tvMsg').textContent = text; $('#tvMsg').hidden = !text; }
@@ -63,12 +63,13 @@ async function tvStart(ch, key) {
   try { await loadHls(); } catch (e) {}
   if (key !== tvKey) return;
   if (window.Hls && Hls.isSupported()) {
-    // no subtitles / closed captions (some channels send them inside the stream and hls.js shows them by default)
-    const h = new Hls({ maxBufferLength: 20, backBufferLength: 30, subtitleDisplay: false, enableCEA708Captions: false, enableWebVTT: false });
+    // subtitles / closed captions: read, but shown only when this person turned CC on (showCaptions)
+    const h = new Hls({ maxBufferLength: 20, backBufferLength: 30, subtitleDisplay: ccOn });
     tvHls = h;
     let started = false;
     h.on(Hls.Events.ERROR, (_, d) => { if (d && d.fatal && h === tvHls) { if (started && d.type === Hls.ErrorTypes.MEDIA_ERROR) h.recoverMediaError(); else next(); } });
-    h.on(Hls.Events.MANIFEST_PARSED, () => { started = true; tvGo(); });
+    h.on(Hls.Events.MANIFEST_PARSED, () => { started = true; tvGo(); showCaptions(); });
+    h.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, showCaptions);
     h.loadSource(url); h.attachMedia(tvVid);
   } else if (tvVid.canPlayType('application/vnd.apple.mpegurl')) {   // Safari / iPhone: HLS built in
     tvVid.src = url;
@@ -85,11 +86,45 @@ function tvGo() {
   });
 }
 // captions off on every player (also Safari's built-in HLS, which adds caption tracks itself)
-const noCaptions = () => { for (const t of tvVid.textTracks) t.mode = 'disabled'; };   // (function hoisting: used by tvStop too)
-tvVid.textTracks.addEventListener('addtrack', noCaptions);
-tvVid.addEventListener('loadedmetadata', noCaptions);
-tvVid.addEventListener('playing', () => { tvState = 'playing'; tvMsg(''); renderTvBits(); });
-tvVid.addEventListener('waiting', () => { if (tvState === 'playing') { tvState = 'loading'; renderTvBits(); } });
+// ---- subtitles: a personal CC switch (off by default, remembered per browser) ----
+// One track is shown: the newest English one, else the newest (old channels' tracks are emptied by tvStop, and
+// hls.js may reuse them for the new channel).
+const CC_KEY = 'geoPlayerF4T.tvCc';
+let ccOn = store.get(CC_KEY) === '1';
+function showCaptions() {
+  const list = [...tvVid.textTracks].filter(t => t.kind === 'captions' || t.kind === 'subtitles');
+  const pick = [...list].reverse().find(t => /^en/i.test(t.language || '')) || list[list.length - 1];
+  for (const t of tvVid.textTracks) t.mode = ccOn && t === pick ? 'showing' : 'disabled';
+  if (tvHls) {
+    tvHls.subtitleDisplay = ccOn;
+    if (ccOn && tvHls.subtitleTrack === -1 && tvHls.subtitleTracks && tvHls.subtitleTracks.length) {
+      const en = tvHls.subtitleTracks.findIndex(t => /^en/i.test(t.lang || ''));
+      tvHls.subtitleTrack = en >= 0 ? en : 0;
+    }
+  }
+  const b = $('#ccBtn');
+  b.classList.toggle('on', ccOn);
+  b.title = ccOn ? 'Subtitles on (only for you). Click to turn them off.' : 'Subtitles off (only for you). Click to turn them on, when the channel has them.';
+  b.setAttribute('aria-pressed', String(ccOn));
+}
+
+$('#ccBtn').addEventListener('click', () => {
+  ccOn = !ccOn; store.set(CC_KEY, ccOn ? '1' : '0'); showCaptions();
+  status(ccOn ? 'Subtitles on (only for you), when the channel has them.' : 'Subtitles off.');
+});
+showCaptions();
+function bindVideo(v) {
+  v.textTracks.addEventListener('addtrack', showCaptions);
+  v.addEventListener('loadedmetadata', showCaptions);
+  v.addEventListener('playing', () => { if (v !== tvVid) return; tvState = 'playing'; tvMsg(''); renderTvBits(); });
+  v.addEventListener('waiting', () => { if (v === tvVid && tvState === 'playing') { tvState = 'loading'; renderTvBits(); } });
+}
+function freshVideo() {
+  const v = document.createElement('video');
+  v.className = 'tv-video'; v.id = 'tvVideo'; v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true;
+  tvVid.replaceWith(v); tvVid = v; bindVideo(v); tvApplyVolume();
+}
+bindVideo(tvVid);
 // volume is personal (main.js volume / muted); no sound while the app is minimized (Free4Talk rule)
 function tvApplyVolume() {
   tvVid.volume = Math.max(0, Math.min(1, volume / 100));
@@ -105,7 +140,7 @@ $('#tvSound').addEventListener('click', () => {
 async function loadDir() {
   if (tvDir || tvDirLoading) return;
   tvDirLoading = true;
-  try { const r = await fetch('./tv.json?v=20261220b'); tvDir = await r.json(); }
+  try { const r = await fetch('./tv.json?v=20261220c'); tvDir = await r.json(); }
   catch (e) { tvDir = null; $('#tvList').textContent = ''; $('#tvEmpty').textContent = 'The channel list couldn\'t be loaded.'; $('#tvEmpty').hidden = false; }
   tvDirLoading = false;
   buildCats(); buildList();
