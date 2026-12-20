@@ -527,11 +527,11 @@ body.compact #sub { font-size: 12px; }
 .set-btn svg { width: 17px; height: 17px; }
 .set-btn:hover, .set-btn.open { color: var(--hi); border-color: var(--hi-border); }
 .set-btn.open { transform: rotate(45deg); }
-.set-menu { position: absolute; left: 0; bottom: calc(100% + 8px); width: 290px; max-width: calc(100vw - 36px); padding: 8px;
+.set-menu { position: absolute; left: 0; bottom: calc(100% + 8px); width: 240px; max-width: calc(100vw - 36px); padding: 8px;
             border-radius: 14px; background: #1b1e25; border: 1px solid #2f3440; box-shadow: 0 12px 32px rgba(0,0,0,.55);
             animation: volIn .15s ease-out; }
 .set-head { padding: 4px 8px 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.set-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border-radius: 10px; text-align: left; color: var(--text); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; width: 100%; padding: 9px 10px; border-radius: 10px; text-align: left; color: var(--text); }
 .set-row:hover { background: var(--hover); }
 .set-row .mm-txt small { white-space: normal; line-height: 1.35; margin-top: 2px; }
 .switch { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: #3a404d; transition: background .15s; }
@@ -540,3 +540,16 @@ body.compact #sub { font-size: 12px; }
 .switch.on { background: var(--hi); }
 .switch.on::after { transform: translateX(14px); }
 .set-note { padding: 6px 10px 4px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+
+/* Phones only: a bar above the queue folds / unfolds it (body.q-folded hides suggestions + songs) */
+.q-toggle { display: none; }
+@media (max-width: 640px) {
+  .q-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 10px; padding: 8px 10px;
+              border-radius: 10px; background: var(--panel-btn); border: 1px solid var(--border); color: var(--text);
+              font-size: 13px; font-weight: 600; text-align: left; }
+  .q-chev { display: flex; color: var(--muted); transition: transform .2s; }
+  .q-chev svg { width: 16px; height: 16px; }
+  body:not(.q-folded) .q-chev { transform: rotate(180deg); }
+  body.q-folded #sugg, body.q-folded #list, body.q-folded #emptyList { display: none; }
+  body.q-folded .panel-queue { min-height: 0; }
+}

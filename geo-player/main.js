@@ -116,6 +116,7 @@ function applyAction(a, fromId) {
       if (a.on) list.push(a.id);
       g.djs = list;
       saveDjs();
+      if (a.on) givePass(a.id); else dropPass(a.id);
       break;
     }
     case 'ADD': {
@@ -245,8 +246,10 @@ addEventListener('free4talk:ready', () => {
     // the DJs this host picked earlier (today, or for good)
     if (myPlayer && !djs().length) S.game.djs = loadDjs();
     broadcastState();
+    // ask everyone here for DJ passes this browser gave earlier
+    if (myPlayer && others().length) sendTo(others(), { type: 'ASK_PASS' });
   }
-  else if (ownerId()) sendTo(ownerId(), { type: 'SYNC_REQUEST' });
+  else if (ownerId()) { sendTo(ownerId(), { type: 'SYNC_REQUEST' }); sendPasses(); }
   render();
 });
 
@@ -255,8 +258,13 @@ addEventListener('free4talk:message', e => {
   if (!data || typeof data !== 'object') return;
   if (isOwner()) {
     if (data.type === 'SYNC_REQUEST') sendTo(from, { type: 'STATE', game: snapshot() });
+    else if (data.type === 'DJ_PASSES') checkPasses(from, data.passes);
     else applyAction(data, from);
     return;
+  }
+  if (data.type === 'ASK_PASS' && from === ownerId()) { sendPasses(); return; }
+  if (data.type === 'DJ_PASS' && from === ownerId() && /^[0-9a-f]{32}$/.test(data.pass)) {
+    store.set(MY_PASS_KEY, JSON.stringify([...myPasses().filter(p => p !== data.pass), data.pass].slice(-20))); return;
   }
   if (data.type === 'REACT' && from === ownerId()) { burst(data.v === -1 ? -1 : 1); return; }
   if (data.type === 'STATE' && from === ownerId() && data.game && data.game.version >= S.game.version) {
@@ -616,9 +624,45 @@ if (!Number.isFinite(volume)) volume = 80;
 
 // ---- remembered DJs (host's browser only, like the playlist) ----------------------------------------------
 // The host's DJ picks come back when the host reopens the player: until midnight by default, or for good with
-// "Keep DJs for good" (settings ⚙). Free4Talk participant ids last only while the person stays in the room, so it
-// works for people still in this room (or who reopen the app there); someone who rejoins gets a new id.
+// "Keep DJs for good" (settings ⚙). Two ways to recognise a DJ again:
+// - participant ids (same room, while the person stays): DJ_KEY
+// - a DJ PASS: when the host makes someone DJ, the host's browser sends them a random secret (DJ_PASS), which their
+//   browser keeps (MY_PASS_KEY). When they come back (new id, another day), their browser sends its passes
+//   (DJ_PASSES) and the host's browser, which keeps the passes it gave (PASS_KEY), makes them DJ again.
+//   A pass means something only to the host's browser that made it: no other host knows it. Random, no personal data.
 const DJ_KEY = 'geoPlayerF4T.djs', DJ_KEEP_KEY = 'geoPlayerF4T.keepDjs';
+const PASS_KEY = 'geoPlayerF4T.djPassesGiven', MY_PASS_KEY = 'geoPlayerF4T.djPasses';
+const passById = {};   // host: participant id -> that DJ's pass (this session)
+const readJson = (k, d) => { try { const v = JSON.parse(store.get(k) || 'null'); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } };
+function givenPasses() {   // host: { pass: day given }, only the still valid ones
+  const all = readJson(PASS_KEY, {}), out = {};
+  for (const [p, day] of Object.entries(all)) if (/^[0-9a-f]{32}$/.test(p) && (keepDjs() || day === today())) out[p] = day;
+  return out;
+}
+function givePass(id) {
+  if (!myPlayer) return;
+  const b = new Uint8Array(16); crypto.getRandomValues(b);
+  const pass = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  const all = givenPasses(); all[pass] = today();
+  store.set(PASS_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-100))));
+  passById[id] = pass;
+  sendTo(id, { type: 'DJ_PASS', pass });
+}
+function dropPass(id) {
+  const pass = passById[id]; if (!pass) return;
+  delete passById[id];
+  const all = givenPasses(); delete all[pass]; store.set(PASS_KEY, JSON.stringify(all));
+}
+// host: someone showed their passes; one of ours = DJ again (unless a playlist is on: DJs are kept, just paused)
+function checkPasses(from, passes) {
+  if (!myPlayer || !Array.isArray(passes) || from === S.me.id) return;
+  const all = givenPasses(), mine = passes.find(p => typeof p === 'string' && all[p]);
+  if (!mine) return;
+  passById[from] = mine;
+  if (!djs().includes(from)) { S.game.djs = [...djs(), from]; saveDjs(); broadcastState(); render(); }
+}
+const myPasses = () => { const a = readJson(MY_PASS_KEY, []); return Array.isArray(a) ? a.filter(p => typeof p === 'string').slice(-20) : []; };
+const sendPasses = () => { const p = myPasses(); if (p.length && ownerId()) sendTo(ownerId(), { type: 'DJ_PASSES', passes: p }); };
 const today = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD, local time
 const keepDjs = () => store.get(DJ_KEEP_KEY) === '1';
 function saveDjs() {
@@ -1258,6 +1302,10 @@ function render() {
   $('#upBtn').disabled = $('#downBtn').disabled = !item || !S.ready || !ownerId() || hostGone();
   if (voteHover) { if (item) showVoters(voteHover > 0 ? $('#upBtn') : $('#downBtn'), voteHover); else hideBy(); }   // live while hovered
   $('#emptyList').hidden = g.queue.length > 0;
+  { // phones: the fold button's label (song count, waiting suggestions)
+    const n = g.queue.length, ns = suggs().length;
+    $('#qToggleTxt').textContent = `Queue · ${n} song${n === 1 ? '' : 's'}` + (ns ? ` · ${ns} suggestion${ns === 1 ? '' : 's'}` : '');
+  }
   note(hostGone() ? 'The host closed the app. Ask them to reopen it to keep listening together.' : '', true);
 
   // Queue: rebuild only when it changes
@@ -1406,21 +1454,14 @@ function buildSettings() {
   const head = document.createElement('div'); head.className = 'set-head'; head.textContent = 'Host settings'; m.append(head);
   const row = document.createElement('button'); row.type = 'button'; row.className = 'set-row';
   row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(keepDjs()));
-  const txt = document.createElement('span'); txt.className = 'mm-txt';
   const b = document.createElement('b'); b.textContent = 'Keep DJs for good';
-  const sm = document.createElement('small');
-  sm.textContent = keepDjs() ? 'On: the people you make DJ stay DJ until you remove them.'
-    : 'Off: the people you make DJ stay DJ until midnight.';
-  txt.append(b, sm);
   const sw = document.createElement('span'); sw.className = 'switch' + (keepDjs() ? ' on' : '');
-  row.append(txt, sw);
+  row.append(b, sw);
   row.addEventListener('click', () => {
     store.set(DJ_KEEP_KEY, keepDjs() ? '0' : '1'); saveDjs(); buildSettings();
-    status(keepDjs() ? 'Your DJs now stay DJ until you remove them.' : 'Your DJs now stay DJ until midnight.');
+    status(keepDjs() ? 'Your DJs stay DJ until you remove them.' : 'Your DJs stay DJ until midnight.');
   });
-  const note = document.createElement('div'); note.className = 'set-note';
-  note.textContent = 'Works for people who stay in this room. If someone leaves the room and comes back, make them DJ again.';
-  m.append(row, note);
+  m.append(row);
 }
 const closeSettings = () => { $('#setMenu').hidden = true; $('#setBtn').classList.remove('open'); };
 $('#setBtn').innerHTML = ICONS.gear;
@@ -1430,6 +1471,20 @@ $('#setBtn').addEventListener('click', () => {
 });
 document.addEventListener('pointerdown', e => { if (!$('#setMenu').hidden && !$('#setBox').contains(e.target)) closeSettings(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#setMenu').hidden) closeSettings(); });
+
+// ---- Phones: fold / unfold the queue (button above it; only shown under 641px wide) ----
+const QFOLD_KEY = 'geoPlayerF4T.queueFolded';
+function setQueueFold(folded) {
+  document.body.classList.toggle('q-folded', folded);
+  $('#qToggle').setAttribute('aria-expanded', String(!folded));
+  $('#qToggle').title = folded ? 'Show the queue' : 'Hide the queue';
+}
+$('#qChev').innerHTML = ICONS.caret;
+setQueueFold(store.get(QFOLD_KEY) === '1');
+$('#qToggle').addEventListener('click', () => {
+  const folded = !document.body.classList.contains('q-folded');
+  store.set(QFOLD_KEY, folded ? '1' : '0'); setQueueFold(folded);
+});
 
 $('#peopleRow').addEventListener('click', e => {
   const chip = e.target.closest('.person');
