@@ -288,7 +288,7 @@ function markJoined() {
 // A click into the cross-origin YouTube frame moves focus out of our page: that's how we know it happened.
 addEventListener('blur', () => setTimeout(() => {
   const a = document.activeElement;
-  if (a && a.tagName === 'IFRAME' && a.closest('#video')) markJoined();
+  if (a && a.id === 'ytFrame') markJoined();
 }, 0));
 // ---- Playlists (host only; saved in the host's browser) ---------------------
 // A playlist is a YouTube playlist (public or unlisted): the host edits it on YouTube; here it's read-only.
@@ -520,8 +520,8 @@ async function askShape(id) {
 }
 let fitSig = '';
 function fitYt() {
-  const box = $('#video'), f = box.querySelector('iframe');
-  if (!f) return;
+  const box = $('#video'), f = $('#ytFrame');
+  if (!f || f.tagName !== 'IFRAME') return;
   const W = box.clientWidth, H = box.clientHeight, pad = H + 160, ar = arOf(curItem());
   // narrower than the box by more than a few %: a column of the picture's own shape in the middle
   const w = ar && H * ar < W * 0.97 ? Math.round(H * ar) : W, left = Math.round((W - w) / 2);
@@ -1416,7 +1416,7 @@ setInterval(() => {
   const askTap = !!item && (soundLocked || blocked);
   // A click into YouTube's player leaves it focused (works even when our page never had focus, unlike 'blur')
   const fe = document.activeElement;
-  if (!joined && fe && fe.tagName === 'IFRAME' && fe.closest('#video')) markJoined();
+  if (!joined && fe && fe.id === 'ytFrame') markJoined();
   // Browsers that already play with sound (no block) don't need the prompt
   if (!joined && st === YS.PLAYING && !soundLocked && !muted && volume > 0 && S.displayMode !== 'MINIMIZED' && !yt.isMuted()) joined = true;
   $('#joinBox').hidden = joined || !ytReady;

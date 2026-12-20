@@ -87,10 +87,10 @@ button svg { width: 18px; height: 18px; flex: none; }
 /* Video: YouTube's own visible player, 16:9 */
 .video { position: relative; width: var(--vw); aspect-ratio: 16 / 9; flex: none; border-radius: 12px; overflow: hidden;
          background: radial-gradient(circle at 50% 45%, #1e2132 0%, #0c0d12 75%); box-shadow: 0 8px 24px rgba(0,0,0,.25); }
-.video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#ytFrame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .yt-shield { position: absolute; inset: 0; z-index: 1; cursor: pointer; }
 /* no song queued: YouTube's player is hidden and unclickable (only our empty logo shows) */
-.video.no-song iframe { visibility: hidden; pointer-events: none; }
+.video.no-song #ytFrame { visibility: hidden; pointer-events: none; }
 /* Videos narrower than the box (Shorts 9:16, 4:3, square): the picture is a column in the middle (--sl / --sw set by
    fitYt); the sides show the thumbnail blurred and darkened. Shorts also get a "Shorts" tag on the left side. */
 .short-bg { display: none; position: absolute; inset: -30px; background: #000 center / cover no-repeat;
