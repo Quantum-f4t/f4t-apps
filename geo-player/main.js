@@ -204,9 +204,10 @@ addEventListener('free4talk:participant-list', e => {
 addEventListener('free4talk:display-mode', e => { S.displayMode = e.detail.data; applyVolume(); render(); });
 
 addEventListener('free4talk:ready', () => {
+  if (!S.ready) myPlayer = isOwner();   // decided once, when the player opens
   S.ready = true;
   if (isOwner()) {
-    // Host: bring back the last queue this browser saw, paused where it was (no surprise sound)
+    // Host: bring back this browser's own playlist (the last one it hosted), paused where it was (no surprise sound)
     const saved = loadQueue();
     if (saved && !S.game.queue.length) {
       Object.assign(S.game, saved, { playing: false, djs: [], suggestions: [], version: S.game.version + 1 });
@@ -373,11 +374,16 @@ let volume = Number(store.get(VOL_KEY) ?? 80), muted = store.get(MUTE_KEY) === '
 if (!Number.isFinite(volume)) volume = 80;
 
 // ---- saved queue: every copy keeps the last queue it saw, so the host gets it back after closing the app ----
-const SAVE_KEY = 'geoPlayerF4T.queue';
+// Each person's OWN playlist: saved only while this browser is the HOST (owner), so a playlist you only watched or DJ'd
+// in someone else's player never replaces yours. Songs DJs add to your player are part of yours.
+// New key (2026-12-19): the old 'geoPlayerF4T.queue' also saved other people's playlists, so it's dropped.
+const SAVE_KEY = 'geoPlayerF4T.myPlaylist';
+try { localStorage.removeItem('geoPlayerF4T.queue'); } catch (e) { /* storage blocked */ }
+let myPlayer = false;   // true when this browser was the host when the player opened
 function saveQueue() {
   const g = S.game;
-  // an empty queue is saved only by the host (who emptied it); a guest joining an empty room keeps its own saved one
-  if (!S.ready || (!g.queue.length && !isOwner())) return;
+  // only a player this browser opened as host (not one it took over when the host left); an empty queue is saved too
+  if (!S.ready || !myPlayer || !isOwner()) return;
   store.set(SAVE_KEY, JSON.stringify({ queue: g.queue, cur: g.cur, seq: g.seq, pos: expected() }));
 }
 // votes on a song: { participantId: 1 | -1 }, saved with the queue so they are still there next time
