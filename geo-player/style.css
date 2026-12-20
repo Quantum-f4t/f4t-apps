@@ -423,9 +423,10 @@ body.compact .pn { width: 22px; height: 22px; }
 body.compact .pn svg { width: 13px; height: 13px; }
 @media (hover: none) { .pn { opacity: 1; } }
 /* Compact list: personal toggle, smaller rows and titles so more songs fit */
-.search-btn { width: 34px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--soft, #c5c9d2); }
-.search-btn svg { width: 16px; height: 16px; }
-.search-btn:hover:not(:disabled) { color: var(--hi); border-color: var(--hi); }
+/* the one button beside the link box: search + plus when empty, plus for a link, magnifier for words (syncGo) */
+.go-btn { width: 38px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--soft, #c5c9d2); }
+.go-btn svg { width: 18px; height: 18px; }
+.go-btn:hover:not(:disabled) { color: var(--hi); border-color: var(--hi); }
 /* search results drop-down under the link box */
 #addBar { position: relative; }
 .search-drop { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 40; max-height: min(340px, 60vh); overflow-y: auto;

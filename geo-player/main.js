@@ -692,7 +692,7 @@ async function fetchTitle(id) {
 async function addFromInput() {
   const input = $('#urlInput');
   const text = input.value;
-  if (!text.trim()) { input.focus(); return; }
+  if (!text.trim()) { input.focus(); status('Type a song or artist, or paste a YouTube link.'); return; }
   const id = parseYt(text);
   if (!id) {
     if (/[?&]list=/.test(text)) { status('Playlist links aren\'t supported. Paste one video link.', true); return; }
@@ -727,7 +727,7 @@ $('#urlInput').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); addFromInput(); }
 });
 // ✕ in the link box: shown only when there's text; clears it (and any "wrong link" message) and keeps the cursor there
-const syncUrlClear = () => { $('#urlClear').hidden = !$('#urlInput').value || $('#urlInput').disabled; };
+const syncUrlClear = () => { $('#urlClear').hidden = !$('#urlInput').value || $('#urlInput').disabled; syncGo(); };
 $('#urlInput').addEventListener('input', syncUrlClear);
 $('#urlClear').addEventListener('click', () => { $('#urlInput').value = ''; status(''); syncUrlClear(); closeSearch(); $('#urlInput').focus(); });
 
@@ -793,6 +793,8 @@ const ICONS = {
   x: stroke('M18 6 6 18', 'M6 6l12 12'),
   search: stroke('M21 21l-4.3-4.3', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z'),
   plus: stroke('M12 5v14', 'M5 12h14'),
+  searchPlus: stroke('M21 21l-4.3-4.3', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M11 8v6', 'M8 11h6'),
+  plus: stroke('M12 5v14', 'M5 12h14'),
   expand: stroke('M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'),
   playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 11h12M4 16h6"/><path d="M14.5 14v7l5.5-3.5z" fill="currentColor" stroke-linejoin="round"/></svg>',
   shrink: stroke('M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7'),
@@ -805,7 +807,18 @@ const ICONS = {
   caret: stroke('m6 9 6 6 6-6'),
 };
 $('#urlClear').innerHTML = ICONS.x;
-$('#searchBtn').innerHTML = ICONS.search;
+// One button beside the link box: its icon follows what's typed. Empty = search + plus (it does both),
+// a YouTube link = plus (adds, or suggests for people who aren't DJs), words = magnifier (searches).
+function syncGo() {
+  const v = $('#urlInput').value, link = !!parseYt(v), add = iCanControl() ? 'Add' : 'Suggest';
+  const kind = !v.trim() ? 'both' : link ? 'add' : 'search', b = $('#addBtn');
+  if (b.dataset.kind === kind + add) return;
+  b.dataset.kind = kind + add;
+  b.innerHTML = kind === 'both' ? ICONS.searchPlus : kind === 'add' ? ICONS.plus : ICONS.search;
+  const tip = kind === 'both' ? `Search YouTube, or ${add.toLowerCase()} a link` : kind === 'add' ? `${add} this video` : 'Search YouTube';
+  b.title = tip; b.setAttribute('aria-label', tip);
+}
+$('#urlInput').addEventListener('input', syncGo);
 $('#shuffleBtn').innerHTML = ICONS.shuffle;
 $('#shuffleBtn').addEventListener('click', toggleShuffle);
 // "Start here": an empty app makes the link box glow until someone clicks into it or pastes a link
@@ -1184,8 +1197,7 @@ function render() {
   $('#nextBtn').disabled = !canAct || i < 0 || (i >= g.queue.length - 1 && !(pl && g.queue.length > 1));
   const canType = S.ready && !!ownerId() && !hostGone();   // everyone can paste a link: DJs add, others suggest
   $('#addBtn').disabled = !canType;
-  $('#searchBtn').disabled = !canType;
-  $('#addBtn').textContent = canAct ? 'Add' : 'Suggest';
+  syncGo();
   $('#urlInput').disabled = !canType;
   syncUrlClear();
   $('#urlInput').placeholder = !g.queue.length && canAct ? 'Start here: search a song or paste a link…' : canAct ? 'Search a song or paste a YouTube link…' : 'Suggest a song: search or paste a link…';
@@ -1507,11 +1519,6 @@ function searchKeys(e) {
   if (e.key === 'Enter' && searchSel >= 0) { e.preventDefault(); pickResult(searchSel); return true; }
   return false;
 }
-$('#searchBtn').addEventListener('click', () => {
-  const v = $('#urlInput').value;
-  if (!v.trim() || parseYt(v)) { if (parseYt(v)) addFromInput(); else { $('#urlInput').focus(); status('Type a song or artist, then press Enter.'); } return; }
-  runSearch(v);
-});
 // typing new words closes old results; clicking outside closes them
 $('#urlInput').addEventListener('input', () => { if (!$('#searchDrop').hidden) closeSearch(); });
 document.addEventListener('mousedown', e => { if (!e.target.closest('#addBar')) closeSearch(); });
