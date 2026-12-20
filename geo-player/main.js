@@ -486,7 +486,7 @@ window.onYouTubeIframeAPIReady = () => {
     host: 'https://www.youtube-nocookie.com',
     playerVars: { playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3, disablekb: 1, fs: 0 },
     events: {
-      onReady: () => { ytReady = true; fitYt(); applyVolume(); syncPlayer(); },
+      onReady: () => { ytReady = true; fitSig = ''; fitYt(); applyVolume(); syncPlayer(); },
       onStateChange: onYtState,
       onError: onYtError,
     },
@@ -502,12 +502,33 @@ window.onYouTubeIframeAPIReady = () => {
 // No YouTube branding (same method as the desktop Geo Player): the iframe is much taller than the visible box and
 // shifted up, so the 16:9 picture fills the box while YouTube's title bar, logo, "More videos" and link buttons sit
 // above and below it, outside the clipped area. Taps on the picture still reach YouTube (needed for the sound tap).
+// Video shape. YouTube fits the picture to the iframe's WIDTH (our iframe is extra tall to hide its title bar), so a
+// video narrower than the box (4:3, square album art, Shorts) would fill the width and get cropped = zoomed in.
+// So: a centred column exactly as wide as the picture (--sl / --sw), the sides = its thumbnail blurred (.narrow).
+// The shape comes from YouTube oEmbed (width/height), asked by each copy for the song it plays; Shorts = 9:16 until then.
+const arCache = {};   // video id -> width / height (0 = asking or unknown)
+const arOf = item => (item ? arCache[item.id] || (item.sh ? 9 / 16 : 0) : 0);
+async function askShape(id) {
+  if (id in arCache) return;
+  arCache[id] = 0;
+  try {
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&maxwidth=1000&maxheight=1000&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`);
+    const j = r.ok ? await r.json() : {};
+    if (j.width > 0 && j.height > 0) arCache[id] = j.width / j.height;
+  } catch (e) {}
+  render();
+}
+let fitSig = '';
 function fitYt() {
   const box = $('#video'), f = box.querySelector('iframe');
   if (!f) return;
-  const W = box.clientWidth, H = box.clientHeight, pad = H + 160;
-  // a Short: a 9:16 column in the middle (YouTube fits the vertical video to the column's width, so it fills it exactly)
-  const w = box.classList.contains('short') ? Math.min(W, Math.round(H * 9 / 16)) : W, left = Math.round((W - w) / 2);
+  const W = box.clientWidth, H = box.clientHeight, pad = H + 160, ar = arOf(curItem());
+  // narrower than the box by more than a few %: a column of the picture's own shape in the middle
+  const w = ar && H * ar < W * 0.97 ? Math.round(H * ar) : W, left = Math.round((W - w) / 2);
+  const sig = [W, H, w].join();
+  if (sig === fitSig) return;
+  fitSig = sig;
+  box.classList.toggle('narrow', w < W);
   box.style.setProperty('--sl', left + 'px'); box.style.setProperty('--sw', w + 'px');
   Object.assign(f.style, { left: left + 'px', right: 'auto', bottom: 'auto', top: -pad + 'px', width: w + 'px', height: H + 2 * pad + 'px' });
 }
@@ -1128,14 +1149,14 @@ function render() {
   $('#nowShort').hidden = !isShort;
   $('#shortTag').hidden = !isShort;
   $('#copyLink').hidden = !item;
-  if ($('#video').classList.contains('short') !== isShort || (isShort && $('#shortBg').dataset.id !== item.id)) {
-    $('#video').classList.toggle('short', isShort);
-    if (isShort) {
-      $('#shortBg').dataset.id = item.id;
-      $('#shortBg').style.backgroundImage = `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
-    }
-    fitYt();
+  $('#video').classList.toggle('short', isShort);
+  // blurred sides for videos narrower than the box (see fitYt)
+  const shapeId = item ? item.id : '';
+  if ($('#shortBg').dataset.id !== shapeId) {
+    $('#shortBg').dataset.id = shapeId;
+    if (item) { $('#shortBg').style.backgroundImage = `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`; askShape(item.id); }
   }
+  fitYt();
   const pl = plMode();
   $('#sub').textContent = !S.ready ? 'Connecting…'
     : hostGone() ? 'The host closed the app'
@@ -1385,10 +1406,12 @@ setInterval(() => {
   // YouTube sometimes hangs in "buffering" after a song switch: give it a nudge every 6 s.
   if (st === YS.BUFFERING && shouldPlay) { if (!bufSince) bufSince = now; } else bufSince = 0;
   if (bufSince && now - bufSince > 6000 && now - lastCmd > 6000) { bufSince = now; cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); }); }
-  if (item && poster.dataset.id !== item.id) {
-    poster.dataset.id = item.id;
-    // Shorts: the vertical thumbnail (oar2 = original aspect ratio) on top of the usual one, which shows if oar2 is missing
-    poster.style.backgroundImage = (item.sh ? `url("https://i.ytimg.com/vi/${item.id}/oar2.jpg"), ` : '') + `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
+  const narrow = $('#video').classList.contains('narrow');
+  if (item && poster.dataset.id !== item.id + narrow) {
+    poster.dataset.id = item.id + narrow;
+    // narrow videos (Shorts, 4:3, square): the thumbnail in its own shape (oar2 = original aspect ratio) on top of the
+    // usual one, which shows if oar2 is missing
+    poster.style.backgroundImage = (narrow ? `url("https://i.ytimg.com/vi/${item.id}/oar2.jpg"), ` : '') + `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
   }
   document.body.classList.toggle('is-playing', !!shouldPlay && st === YS.PLAYING);
 }, 500);
