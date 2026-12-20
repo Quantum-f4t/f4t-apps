@@ -376,6 +376,8 @@ body.start-here #emptyList::before { content: '↑'; display: block; font-size: 
           font-size: 12px; color: var(--muted); pointer-events: none; }
 .tip-title { color: #f3f4f6; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
 .by-row { display: flex; align-items: center; gap: 6px; height: 18px; }
+.tip-head { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.tip-more { font-size: 11.5px; color: var(--muted); }
 .by-tip[hidden] { display: none; }
 .by-tip b { color: #e5e7eb; font-weight: 600; }
 .by-av { width: 18px; height: 18px; border: 0; border-radius: 50%; overflow: hidden; flex: none; pointer-events: none; }

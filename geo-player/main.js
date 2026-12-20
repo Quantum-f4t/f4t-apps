@@ -843,22 +843,54 @@ function showTip(anchor, title, id, verb) {
       const row = document.createElement('div'); row.className = 'by-row';
       const lab = document.createElement('span'); lab.className = 'by-lab'; lab.textContent = verb; row.append(lab);
       if (who === S.me.id) { const y = document.createElement('b'); y.textContent = 'you'; row.append(y); }
-      else {
-        const av = f4t.createClientIframe('avatar', who, { width: '18px', height: '18px' }); av.className = 'by-av'; av.setAttribute('scrolling', 'no');
-        const nm = f4t.createClientIframe('name', who, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', fontWeight: '600',
-                                                       color: '#e5e7eb', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' });
-        nm.className = 'by-nm'; nm.setAttribute('scrolling', 'no');
-        row.append(av, nm);
-      }
+      else row.append(avatarFrame(who), nameFrame(who));
       byTip.append(row);
     }
   }
+  placeTip(anchor, 30);
+}
+function placeTip(anchor, dx) {
   byTip.hidden = false;
   const r = anchor.getBoundingClientRect(), w = byTip.offsetWidth, hh = byTip.offsetHeight;
-  byTip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + 30)) + 'px';
+  byTip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + dx)) + 'px';
   const top = r.top - hh - 6 >= 4 ? r.top - hh - 6 : r.bottom + 6;
   byTip.style.top = Math.max(4, Math.min(innerHeight - hh - 4, top)) + 'px';
 }
+const nameFrame = id => {
+  const nm = f4t.createClientIframe('name', id, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', fontWeight: '600',
+                                                color: '#e5e7eb', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' });
+  nm.className = 'by-nm'; nm.setAttribute('scrolling', 'no'); return nm;
+};
+const avatarFrame = id => { const av = f4t.createClientIframe('avatar', id, { width: '18px', height: '18px' }); av.className = 'by-av'; av.setAttribute('scrolling', 'no'); return av; };
+// Hovering the heart / thumbs down: who liked / disliked the playing song (people still here; others as a count)
+let voteHover = 0;   // 1 = over the heart, -1 = over the thumbs down, 0 = neither
+function showVoters(btn, v) {
+  const it = curItem(), votes = (it && it.v) || {};
+  const ids = Object.keys(votes).filter(id => votes[id] === v);
+  const here = new Set(everyone().map(p => p.id));
+  const present = ids.filter(id => here.has(id)).sort((a, b) => (b === S.me.id) - (a === S.me.id)), gone = ids.length - present.length;
+  const shown = present.slice(0, 8), more = present.length - shown.length;
+  const key = 'v' + v + '|' + shown.join(',') + '|' + more + '|' + gone;
+  if (byTipKey !== key) {
+    byTipKey = key; byTip.textContent = '';
+    const head = document.createElement('div'); head.className = 'tip-head';
+    head.textContent = ids.length ? (v > 0 ? 'Liked by' : 'Disliked by') : (v > 0 ? 'No likes yet' : 'No dislikes yet');
+    byTip.append(head);
+    shown.forEach(id => {
+      const row = document.createElement('div'); row.className = 'by-row';
+      if (id === S.me.id) { row.append(avatarFrame(id)); const y = document.createElement('b'); y.textContent = 'You'; row.append(y); }
+      else row.append(avatarFrame(id), nameFrame(id));
+      byTip.append(row);
+    });
+    const extra = [more ? `+${more} more` : '', gone ? `+${gone} from earlier listeners` : ''].filter(Boolean).join(' · ');
+    if (extra) { const x = document.createElement('div'); x.className = 'tip-more'; x.textContent = extra; byTip.append(x); }
+  }
+  placeTip(btn, -10);
+}
+[['#upBtn', 1], ['#downBtn', -1]].forEach(([sel, v]) => {
+  $(sel).addEventListener('mouseenter', () => { voteHover = v; showVoters($(sel), v); });
+  $(sel).addEventListener('mouseleave', () => { voteHover = 0; hideBy(); });
+});
 const rowTip = (li, t, verb) => { const nm = li.querySelector('.name'); showTip(li, t && cutOff(nm) ? titleOf(t) : '', t && t.by, verb); };
 $('#list').addEventListener('mouseover', e => {
   const li = e.target.closest('li'); if (!li) return;
@@ -1061,6 +1093,7 @@ function render() {
   $('#upBtn').classList.toggle('on', mine === 1);
   $('#downBtn').classList.toggle('on', mine === -1);
   $('#upBtn').disabled = $('#downBtn').disabled = !item || !S.ready || !ownerId() || hostGone();
+  if (voteHover) { if (item) showVoters(voteHover > 0 ? $('#upBtn') : $('#downBtn'), voteHover); else hideBy(); }   // live while hovered
   $('#emptyList').hidden = g.queue.length > 0;
   note(hostGone() ? 'The host closed the app. Ask them to reopen it to keep listening together.' : '', true);
 
