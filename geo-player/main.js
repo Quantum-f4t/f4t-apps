@@ -69,9 +69,9 @@ function applyAction(a, fromId) {
   const g = S.game;
   if (CONTROL.has(a.type) && !mayControl(fromId)) return;   // the owner checks every request
   switch (a.type) {
-    case 'SUGGEST': {                        // anyone: max 3 waiting per person, no duplicates
+    case 'SUGGEST': {                        // anyone: ONE waiting per person at a time, no duplicates
       const list = suggs();
-      if (!YT_ID.test(a.id) || list.length >= 30 || list.filter(x => x.by === fromId).length >= 3) return;
+      if (!YT_ID.test(a.id) || list.length >= 30 || list.some(x => x.by === fromId)) return;
       if (list.some(x => x.id === a.id) || g.queue.some(x => x.id === a.id)) return;
       const title = typeof a.title === 'string' ? a.title.trim().slice(0, 150) : '';
       g.suggestions = [...list, { k: g.seq++, id: a.id, title, by: fromId }];
@@ -449,7 +449,7 @@ async function addFromInput() {
     status(suggest ? 'That song is already in the queue or suggested.' : 'That song is already in the queue (or suggested: add it from Suggestions).', true);
     return;
   }
-  if (suggest && suggs().filter(t => t.by === S.me.id).length >= 3) { status('You already have 3 suggestions waiting.', true); return; }
+  if (suggest && suggs().some(t => t.by === S.me.id)) { status('You already have a song waiting. When the host or a DJ picks it (or you remove it with ✕), you can suggest another.', true); return; }
   input.value = '';
   $('#addBtn').disabled = true;
   status(suggest ? 'Suggesting…' : 'Adding…');
