@@ -73,6 +73,8 @@ const djs = () => (Array.isArray(S.game.djs) ? S.game.djs : []);
 // Playlist mode: the host plays one of their saved YouTube playlists; everyone else only listens (and likes).
 // Jam Session (mode 'jam' or unset) = the open mode: DJs add and change songs, everyone else suggests.
 const plMode = () => S.game.mode === 'pl';
+// In TV mode a DJ is called a co-host (they pick the channel); back in the music player they're DJs again.
+const djWord = () => (S.game.tv ? 'co‑host' : 'DJ');
 const mayControl = id => (id === S.me.id && isOwner()) || (!plMode() && djs().includes(id));
 const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || (!plMode() && djs().includes(S.me.id)));
 
@@ -276,7 +278,8 @@ addEventListener('free4talk:message', e => {
     S.game = data.game;
     tl = { pos: Number(data.game.pos) || 0, at: performance.now() };
     const isDj = djs().includes(S.me.id);
-    if (isDj !== wasDj) status(isDj ? 'You\'re a DJ now: you can add, remove and change songs.' : 'You\'re no longer a DJ.');
+    if (isDj !== wasDj) status(S.game.tv ? (isDj ? 'You\'re a co‑host now: you can change the channel.' : 'You\'re no longer a co‑host.')
+      : isDj ? 'You\'re a DJ now: you can add, remove and change songs.' : 'You\'re no longer a DJ.');
     render();
     syncPlayer(sameSong && Math.abs(expected() - before) > 1.5);
     saveQueue();
@@ -1453,14 +1456,18 @@ function renderPeople() {
   row.querySelectorAll('.person').forEach(chip => {
     const id = chip.dataset.id, isHost = id === host, isDj = !isHost && list.includes(id), me = id === S.me.id;
     chip.classList.toggle('host', isHost); chip.classList.toggle('dj', isDj); chip.classList.toggle('me', me);
-    chip.querySelector('.badge').textContent = isHost ? 'HOST' : isDj ? 'DJ' : '';
-    chip.title = (me ? 'You' : '') + (isHost ? (me ? ' · ' : '') + 'Host' : isDj ? (me ? ' · ' : '') + 'DJ: can change the music' : '')
-      + (editable && !me ? (isDj ? '\nClick to stop them changing the music' : 'Click to let them change the music (DJ)') : '');
+    const tv = !!S.game.tv, what = tv ? 'the channel' : 'the music';
+    chip.querySelector('.badge').textContent = isHost ? 'HOST' : isDj ? (tv ? 'CO-HOST' : 'DJ') : '';
+    chip.classList.toggle('cohost', isDj && tv);
+    chip.title = (me ? 'You' : '') + (isHost ? (me ? ' · ' : '') + 'Host' : isDj ? (me ? ' · ' : '') + `${tv ? 'Co‑host' : 'DJ'}: can change ${what}` : '')
+      + (editable && !me ? (isDj ? `\nClick to stop them changing ${what}` : `Click to let them change ${what} (${djWord()})`) : '');
   });
   $('#peopleCount').textContent = `${S.game.tv ? 'Watching' : 'Listening'} · ${people.length}`;
   $('#setBox').hidden = !editable;
   if (!editable) closeSettings();
-  $('#peopleHint').textContent = !S.ready ? '' : plMode() ? (isOwner() ? 'Playlist on: DJs are paused' : 'Playlist on: just listen')
+  $('#peopleHint').textContent = !S.ready ? '' : S.game.tv ? (isOwner() ? (people.length > 1 ? 'Click someone to make them co‑host' : '')
+      : list.includes(S.me.id) ? 'You\'re a co‑host' : 'Host & co‑hosts pick the channel')
+    : plMode() ? (isOwner() ? 'Playlist on: DJs are paused' : 'Playlist on: just listen')
     : isOwner() ? (people.length > 1 ? 'Click someone to make them DJ' : '')
     : list.includes(S.me.id) ? 'You\'re a DJ' : 'Host & DJs change the music';
 }
@@ -1483,7 +1490,7 @@ function buildSettings() {
   const m = $('#setMenu'); m.textContent = '';
   const head = document.createElement('div'); head.className = 'set-head'; head.textContent = 'Host settings'; m.append(head);
   m.append(settingRow(ICONS.tv, 'TV mode', !!S.game.tv,
-    'Everyone watches live TV together. You and your DJs pick the channel. Turn it off to go back to the music.',
+    'Everyone watches live TV together. You and your co‑hosts (your DJs) pick the channel. Turn it off to go back to the music.',
     () => { act({ type: 'TV', on: !S.game.tv }); buildSettings(); }));
   m.append(settingRow(ICONS.dj, 'Keep DJs for good', keepDjs(),
     'On: the people you make DJ stay DJ, even when they come back another day. Off: they stay DJ until midnight.',

@@ -43,6 +43,8 @@ function loadHls() {
 function tvStop() {
   if (tvHls) { try { tvHls.destroy(); } catch (e) {} tvHls = null; }
   tvVid.pause(); tvVid.removeAttribute('src'); tvVid.load();
+  // captions left by the previous channel would stay on screen: turn every track off and empty it
+  for (const t of tvVid.textTracks) { t.mode = 'disabled'; try { while (t.cues && t.cues.length) t.removeCue(t.cues[0]); } catch (e) {} }
   tvKey = ''; tvState = 'idle';
 }
 function tvMsg(text) { $('#tvMsg').textContent = text; $('#tvMsg').hidden = !text; }
@@ -61,7 +63,8 @@ async function tvStart(ch, key) {
   try { await loadHls(); } catch (e) {}
   if (key !== tvKey) return;
   if (window.Hls && Hls.isSupported()) {
-    const h = new Hls({ maxBufferLength: 20, backBufferLength: 30 });
+    // no subtitles / closed captions (some channels send them inside the stream and hls.js shows them by default)
+    const h = new Hls({ maxBufferLength: 20, backBufferLength: 30, subtitleDisplay: false, enableCEA708Captions: false, enableWebVTT: false });
     tvHls = h;
     let started = false;
     h.on(Hls.Events.ERROR, (_, d) => { if (d && d.fatal && h === tvHls) { if (started && d.type === Hls.ErrorTypes.MEDIA_ERROR) h.recoverMediaError(); else next(); } });
@@ -81,6 +84,10 @@ function tvGo() {
     if (!tvVid.muted) { tvSoundOn = false; tvApplyVolume(); tvVid.play().catch(() => {}); renderTvBits(); }
   });
 }
+// captions off on every player (also Safari's built-in HLS, which adds caption tracks itself)
+const noCaptions = () => { for (const t of tvVid.textTracks) t.mode = 'disabled'; };   // (function hoisting: used by tvStop too)
+tvVid.textTracks.addEventListener('addtrack', noCaptions);
+tvVid.addEventListener('loadedmetadata', noCaptions);
 tvVid.addEventListener('playing', () => { tvState = 'playing'; tvMsg(''); renderTvBits(); });
 tvVid.addEventListener('waiting', () => { if (tvState === 'playing') { tvState = 'loading'; renderTvBits(); } });
 // volume is personal (main.js volume / muted); no sound while the app is minimized (Free4Talk rule)
@@ -134,7 +141,7 @@ function buildList() {
     const txt = document.createElement('span'); txt.className = 'tv-txt'; txt.append(nm, k);
     li.append(logoImg(c[2], c[0]), txt);
     li.addEventListener('click', () => {
-      if (!iCanControl()) { status('Only the host and DJs change the channel.'); return; }
+      if (!iCanControl()) { status('Only the host and co‑hosts change the channel.'); return; }
       act({ type: 'CHANNEL', ch: { n: c[0], k: c[1], l: c[2], u: c[3] } });
     });
     ul.append(li);
@@ -162,7 +169,7 @@ function renderTv() {
   // the list's "playing now" mark
   const lk = ch ? ch.n + '|' + ch.u[0] : '';
   if (lk !== tvListKey) { tvListKey = lk; buildList(); }
-  $('#tvDirHint').textContent = iCanControl() ? 'Pick a channel for everyone' : 'The host and DJs pick the channel';
+  $('#tvDirHint').textContent = iCanControl() ? 'Pick a channel for everyone' : 'The host and co‑hosts pick the channel';
   renderTvBits();
 }
 function renderTvBits() {
@@ -174,7 +181,7 @@ function renderTvBits() {
     $('#tvBadgeName').textContent = ch.n;
   }
   $('#tvNone').hidden = !on || !!ch;
-  $('#tvNone').textContent = iCanControl() ? 'Pick a channel on the left to start watching together.' : 'Waiting for the host or a DJ to pick a channel…';
+  $('#tvNone').textContent = iCanControl() ? 'Pick a channel on the left to start watching together.' : 'Waiting for the host or a co‑host to pick a channel…';
   $('#tvLoad').hidden = !on || !ch || tvState !== 'loading';
   $('#tvSound').hidden = !on || !ch || tvSoundOn || tvState === 'error';
   document.body.classList.toggle('is-playing', on && tvState === 'playing');
