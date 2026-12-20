@@ -594,9 +594,12 @@ function onYtState(e) {
     return;
   }
   if (S.game.playing && st === YS.PAUSED && performance.now() - joinedAt < 1500) { cmd(() => yt.playVideo()); return; }
+  // A tap on the video itself (the big ▶ on a song that was only loaded, never started) starts the music for everyone.
+  // YouTube reports BUFFERING first: act on it right away, or the next sync sees "paused for everyone" and pauses it
+  // again, and the tap is lost (the timeline ▶ always worked, the big one only sometimes).
+  if ((st === YS.PLAYING || st === YS.BUFFERING) && !S.game.playing && !hostGone()
+      && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
   if (st === YS.PLAYING) {
-    // A tap on the video itself (allowed before the first play) starts the music for everyone.
-    if (!S.game.playing && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
     if (isOwner() && item && !item.title && titleAsked !== item.k) {
       const t = (yt.getVideoData && yt.getVideoData().title) || '';
       titleAsked = item.k;
