@@ -74,14 +74,14 @@ function applyAction(a, fromId) {
       if (!YT_ID.test(a.id) || list.length >= 30 || list.some(x => x.by === fromId)) return;
       if (list.some(x => x.id === a.id) || g.queue.some(x => x.id === a.id)) return;
       const title = typeof a.title === 'string' ? a.title.trim().slice(0, 150) : '';
-      g.suggestions = [...list, { k: g.seq++, id: a.id, title, by: fromId }];
+      g.suggestions = [...list, { k: g.seq++, id: a.id, title, by: fromId, ...(a.sh ? { sh: 1 } : {}) }];
       break;
     }
     case 'ACCEPT': {                         // host or DJ: the suggestion joins the queue
       const sg = suggs().find(x => x.k === a.k);
       if (!sg) return;
       g.suggestions = suggs().filter(x => x.k !== a.k);
-      g.queue.push({ k: sg.k, id: sg.id, title: sg.title });
+      g.queue.push({ k: sg.k, id: sg.id, title: sg.title, ...(sg.sh ? { sh: 1 } : {}) });
       if (g.cur === null) { g.cur = sg.k; g.playing = true; setTimeline(0); }
       break;
     }
@@ -101,7 +101,7 @@ function applyAction(a, fromId) {
     case 'ADD': {
       if (!YT_ID.test(a.id) || g.queue.length >= 200) return;
       const title = typeof a.title === 'string' ? a.title.trim().slice(0, 150) : '';
-      g.queue.push({ k: g.seq++, id: a.id, title });
+      g.queue.push({ k: g.seq++, id: a.id, title, ...(a.sh ? { sh: 1 } : {}) });   // sh: a YouTube Short (vertical)
       if (g.cur === null) { g.cur = g.queue[g.queue.length - 1].k; g.playing = true; setTimeline(0); }
       break;
     }
@@ -291,7 +291,10 @@ function fitYt() {
   const box = $('#video'), f = box.querySelector('iframe');
   if (!f) return;
   const W = box.clientWidth, H = box.clientHeight, pad = H + 160;
-  Object.assign(f.style, { left: '0px', right: 'auto', bottom: 'auto', top: -pad + 'px', width: W + 'px', height: H + 2 * pad + 'px' });
+  // a Short: a 9:16 column in the middle (YouTube fits the vertical video to the column's width, so it fills it exactly)
+  const w = box.classList.contains('short') ? Math.min(W, Math.round(H * 9 / 16)) : W, left = Math.round((W - w) / 2);
+  box.style.setProperty('--sl', left + 'px'); box.style.setProperty('--sw', w + 'px');
+  Object.assign(f.style, { left: left + 'px', right: 'auto', bottom: 'auto', top: -pad + 'px', width: w + 'px', height: H + 2 * pad + 'px' });
 }
 new ResizeObserver(fitYt).observe(document.querySelector('#video'));
 
@@ -388,7 +391,7 @@ function loadQueue() {
     const d = JSON.parse(store.get(SAVE_KEY) || 'null');
     if (!d || !Array.isArray(d.queue)) return null;
     const queue = d.queue.filter(t => t && Number.isInteger(t.k) && YT_ID.test(t.id)).slice(0, 200)
-      .map(t => ({ k: t.k, id: t.id, title: typeof t.title === 'string' ? t.title.slice(0, 150) : '', v: cleanVotes(t.v) }));
+      .map(t => ({ k: t.k, id: t.id, title: typeof t.title === 'string' ? t.title.slice(0, 150) : '', v: cleanVotes(t.v), ...(t.sh ? { sh: 1 } : {}) }));
     if (!queue.length) return null;
     const cur = queue.some(t => t.k === d.cur) ? d.cur : queue[0].k;
     const seq = Math.max(Number(d.seq) || 0, ...queue.map(t => t.k + 1));
@@ -440,6 +443,7 @@ async function addFromInput() {
   const text = input.value;
   if (!text.trim()) return;
   const id = parseYt(text);
+  const sh = /youtube\.com\/shorts\//i.test(text);   // a Shorts link: shown vertical (9:16) with the Shorts icon
   if (!id) {
     status(/[?&]list=/.test(text) ? 'Playlist links aren\'t supported. Paste one video link.' : 'That doesn\'t look like a YouTube video link.', true);
     return;
@@ -455,7 +459,7 @@ async function addFromInput() {
   $('#addBtn').disabled = true;
   status(suggest ? 'Suggesting…' : 'Adding…');
   const title = await fetchTitle(id);
-  act({ type: suggest ? 'SUGGEST' : 'ADD', id, title });
+  act({ type: suggest ? 'SUGGEST' : 'ADD', id, title, ...(sh ? { sh: true } : {}) });
   status(suggest ? 'Suggested! The host or a DJ can add it to the queue.' : '');
   render();
 }
@@ -503,6 +507,10 @@ $('#list').addEventListener('click', e => {
 // ---- rendering --------------------------------------------------------------
 const stroke = (...d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d.map(p => `<path d="${p}"/>`).join('')}</svg>`;
 const ICONS = {
+  // YouTube Shorts: a vertical red phone-shaped tile with a play arrow
+  shorts: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="1.5" width="13" height="21" rx="4" fill="#ff2f45"/>' +
+          '<rect x="5.5" y="1.5" width="13" height="21" rx="4" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1"/>' +
+          '<path d="M10.2 8.4v7.2l5.6-3.6z" fill="#fff"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.97-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="4.5" width="4" height="15" rx="1.2"/><rect fill="currentColor" x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>',
   prev: '<svg viewBox="0 0 24 24"><rect fill="currentColor" x="5" y="5" width="2.2" height="14" rx="1"/><path fill="currentColor" d="M19 6.2v11.6a1 1 0 0 1-1.55.83L9.2 13.2a1.4 1.4 0 0 1 0-2.4l8.25-5.43A1 1 0 0 1 19 6.2z"/></svg>',
@@ -518,6 +526,41 @@ const ICONS = {
   thumbDown: stroke('M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9a2 2 0 0 0 2 2.3z', 'M17 2h2.7A2.3 2.3 0 0 1 22 4v7a2.3 2.3 0 0 1-2.3 2H17'),
 };
 $('#urlClear').innerHTML = ICONS.x;
+$('#nowShort').innerHTML = ICONS.shorts + 'Shorts';
+$('#shortTag').innerHTML = ICONS.shorts + 'Shorts';
+// "Copy link" (shows when hovering the video). Free4Talk's frame has allow="" so navigator.clipboard is usually refused:
+// fall back to execCommand('copy') (works on a click), and if even that fails, show the link to copy by hand.
+const LINK_ICO = stroke('M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71');
+const OK_ICO = stroke('M20 6 9 17l-5-5');
+const linkOf = t => (t.sh ? `https://youtube.com/shorts/${t.id}` : `https://youtu.be/${t.id}`);
+function copyText(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}
+let copyTimer = 0;
+$('#copyLink').innerHTML = LINK_ICO + '<span>Copy link</span>';
+$('#copyLink').addEventListener('click', async e => {
+  e.stopPropagation();
+  const item = curItem(); if (!item) return;
+  const url = linkOf(item);
+  let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch (err) { ok = copyText(url); }
+  const b = $('#copyLink');
+  if (ok) { b.innerHTML = OK_ICO + '<span>Copied!</span>'; b.classList.add('done'); }
+  else status('Copy this link: ' + url);
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { b.innerHTML = LINK_ICO + '<span>Copy link</span>'; b.classList.remove('done'); }, 1800);
+});
+// a small Shorts icon in the corner of a thumbnail
+function markShort(th, t) {
+  th.classList.toggle('is-short', !!(t && t.sh));
+  const old = th.querySelector('.sh-ico'); if (old) old.remove();
+  if (t && t.sh) { const b = document.createElement('span'); b.className = 'sh-ico'; b.innerHTML = ICONS.shorts; th.append(b); }
+}
 $('#upBtn .vi').innerHTML = ICONS.heart;
 $('#downBtn .vi').innerHTML = ICONS.thumbDown;
 function voteFor(v) {
@@ -610,6 +653,19 @@ function render() {
   document.body.classList.toggle('is-playing', playing && ytState() === YS.PLAYING);
 
   $('#title').textContent = item ? titleOf(item) : 'Nothing playing';
+  // YouTube Short: vertical 9:16 picture in the middle of the video box, blurred thumbnail on both sides
+  const isShort = !!(item && item.sh);
+  $('#nowShort').hidden = !isShort;
+  $('#shortTag').hidden = !isShort;
+  $('#copyLink').hidden = !item;
+  if ($('#video').classList.contains('short') !== isShort || (isShort && $('#shortBg').dataset.id !== item.id)) {
+    $('#video').classList.toggle('short', isShort);
+    if (isShort) {
+      $('#shortBg').dataset.id = item.id;
+      $('#shortBg').style.backgroundImage = `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
+    }
+    fitYt();
+  }
   $('#sub').textContent = !S.ready ? 'Connecting…'
     : hostGone() ? 'The host closed the app'
     : item ? `Song ${i + 1} of ${g.queue.length} · ${playing ? 'Playing for everyone' : 'Paused'}`
@@ -639,7 +695,7 @@ function render() {
   note(hostGone() ? 'The host closed the app. Ask them to reopen it to keep listening together.' : '', true);
 
   // Queue: rebuild only when it changes
-  const lk = g.queue.map(t => t.k + ':' + t.title).join('|') + '#' + g.cur;
+  const lk = g.queue.map(t => t.k + ':' + t.title + (t.sh ? 's' : '')).join('|') + '#' + g.cur;
   if (lk !== listKey) {
     listKey = lk;
     const ul = $('#list');
@@ -651,7 +707,7 @@ function render() {
       const num = document.createElement('span'); num.className = 'num'; num.textContent = n + 1;
       const th = document.createElement('span'); th.className = 'thumb';
       const img = document.createElement('img'); img.loading = 'lazy'; img.alt = '';
-      img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img);
+      img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img); markShort(th, t);
       const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t); name.title = titleOf(t);
       const del = document.createElement('button'); del.className = 'del'; del.title = 'Remove'; del.innerHTML = ICONS.x;
       li.append(num, th, name);
@@ -680,6 +736,7 @@ function render() {
   if (next) {
     const src = `https://i.ytimg.com/vi/${next.id}/mqdefault.jpg`;
     if ($('#upNextImg').getAttribute('src') !== src) $('#upNextImg').src = src;
+    markShort($('#upNextImg').parentElement, next);
     $('#upNextName').textContent = titleOf(next); $('#upNextName').title = titleOf(next);
   }
 
@@ -704,7 +761,7 @@ function renderSuggestions(canAct) {
   list.forEach(t => {
     const li = document.createElement('li'); li.dataset.k = t.k;
     const th = document.createElement('span'); th.className = 'thumb';
-    const img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img);
+    const img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`; th.append(img); markShort(th, t);
     const name = document.createElement('span'); name.className = 'name'; name.textContent = titleOf(t); name.title = titleOf(t);
     li.append(th, name);
     if (t.by === S.me.id) { const me = document.createElement('span'); me.className = 'by-me'; me.textContent = 'yours'; li.append(me); }
@@ -833,7 +890,8 @@ setInterval(() => {
   if (bufSince && now - bufSince > 6000 && now - lastCmd > 6000) { bufSince = now; cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); }); }
   if (item && poster.dataset.id !== item.id) {
     poster.dataset.id = item.id;
-    poster.style.backgroundImage = `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
+    // Shorts: the vertical thumbnail (oar2 = original aspect ratio) on top of the usual one, which shows if oar2 is missing
+    poster.style.backgroundImage = (item.sh ? `url("https://i.ytimg.com/vi/${item.id}/oar2.jpg"), ` : '') + `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`;
   }
   document.body.classList.toggle('is-playing', !!shouldPlay && st === YS.PLAYING);
 }, 500);
