@@ -30,6 +30,10 @@ let to = L[st] ? st : 'fr';
 let alt = L[sa] && sa !== to ? sa : (to === 'en' ? 'fr' : 'en');
 const otherOf = t => (t === alt ? (t === 'en' ? 'fr' : 'en') : alt);
 const micLang = () => (from === 'auto' ? alt : from);
+// the ear: listens to someone else (in `theirs`) and translates into your language
+const earTarget = () => (from === 'auto' ? to : from);
+const sth = store.get('babelLive.theirs');
+let theirs = L[sth] ? sth : (to !== earTarget() ? to : (earTarget() === 'en' ? 'fr' : 'en'));
 
 function fillSelect(sel, value, withAuto) {
   sel.textContent = '';
@@ -39,6 +43,7 @@ function fillSelect(sel, value, withAuto) {
 }
 fillSelect($('#fromLang'), from, true);
 fillSelect($('#toLang'), to);
+fillSelect($('#earLang'), theirs);
 
 // ---- icons --------------------------------------------------------------------------------------------------
 const stroke = (...d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d.map(p => `<path d="${p}"/>`).join('')}</svg>`;
@@ -52,8 +57,10 @@ const ICONS = {
   ok: stroke('M20 6 9 17l-5-5'),
   trash: stroke('M3 6h18', 'M8 6V4h8v2', 'M19 6l-1 14H6L5 6'),
   speak: stroke('M11 5 6 9H3v6h3l5 4V5z', 'M15.5 8.5a5 5 0 0 1 0 7'),
+  ear: stroke('M6 8.5a6.5 6.5 0 1 1 13 0c0 6-6 6-6 10a3.5 3.5 0 1 1-7 0', 'M15 8.5a2.5 2.5 0 0 0-5 0v1a2 2 0 1 1 0 4'),
 };
 $('#micBtn').innerHTML = ICONS.mic;
+$('#earBtn').innerHTML = ICONS.ear;
 $('#sendBtn').innerHTML = ICONS.send;
 $('#swapBtn').innerHTML = ICONS.swap;
 $('#copyAll').innerHTML = ICONS.copy;
@@ -100,8 +107,9 @@ function chunks(text, max = 450) {
 async function viaGoogle(text, a, b, retry = true) {
   const outs = []; let lang = '';
   for (const p of chunks(text)) {
+    const t0 = Date.now();
     try {
-      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 5000);
       const sl = a === 'auto' ? 'auto' : L[a].mm;
       const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${L[b].mm}&dt=t&q=${encodeURIComponent(p)}`, { signal: ctl.signal });
       clearTimeout(timer);
@@ -110,7 +118,8 @@ async function viaGoogle(text, a, b, retry = true) {
       outs.push((j[0] || []).map(seg => seg && seg[0] || '').join(''));
       if (!lang) lang = toCode(j[2]);
     } catch (e) {
-      if (retry) { await new Promise(r => setTimeout(r, 600)); return viaGoogle(text, a, b, false); }
+      // a quick failure (dropped first connection) is worth one more try; a stalled one goes to the backup
+      if (retry && Date.now() - t0 < 2500) { await new Promise(r => setTimeout(r, 300)); return viaGoogle(text, a, b, false); }
       return { out: '', lang: '' };
     }
   }
@@ -225,8 +234,13 @@ function addLine(text, lang, by = 'me', id = Math.random().toString(36).slice(2,
   text = text.trim().slice(0, 500);
   if (!text || !(L[lang] || lang === 'auto') || lines.some(l => l.id === id)) return null;
   const stick = nearBottom();
-  const row = document.createElement('div'); row.className = 'row fresh ' + (by === 'me' ? 'me' : 'other');
-  if (by !== 'me' && f4t) {
+  const row = document.createElement('div'); row.className = 'row fresh ' + (by === 'me' ? 'me' : by === 'ear' ? 'other heard-row' : 'other');
+  if (by === 'ear') {
+    const who = document.createElement('div'); who.className = 'who heard';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = '👂 Heard';
+    const lg = document.createElement('span'); lg.className = 'lg'; lg.textContent = L[lang].name;
+    who.append(nm, lg); row.append(who);
+  } else if (by !== 'me' && f4t) {
     const who = document.createElement('div'); who.className = 'who';
     const av = f4t.createClientIframe('avatar', by, { width: '18px', height: '18px' }); av.className = 'av'; av.setAttribute('scrolling', 'no');
     const nm = f4t.createClientIframe('name', by, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', fontWeight: '600',
@@ -242,7 +256,7 @@ function addLine(text, lang, by = 'me', id = Math.random().toString(36).slice(2,
   const sp = document.createElement('button'); sp.type = 'button'; sp.className = 'speak'; sp.title = 'Read it aloud'; sp.innerHTML = ICONS.speak;
   tr.append(tt, sp); row.append(orig, tr);
   feed.append(row);
-  const line = { id, by, text, lang, row, out: '', outLang: to, auto: lang === 'auto' };
+  const line = { id, by, text, lang, row, out: '', outLang: to, auto: lang === 'auto', target: by === 'ear' ? earTarget() : '' };
   lines.push(line);
   while (lines.length > 300) lines.shift().row.remove();
   $('#empty').hidden = true;
@@ -254,7 +268,7 @@ let trRound = 0;
 async function fillTranslation(line) {
   const round = trRound, tr = line.row.querySelector('.cell.tr'), tt = tr.querySelector('.tr-txt');
   tr.classList.add('pending'); tr.classList.remove('failed'); tt.textContent = '…';
-  let out, outLang = to;
+  let out, outLang = line.target || to;
   if (line.auto) {
     const r = await translateAuto(line.text, to, line.by === 'me');
     out = r.out; outLang = r.target;
@@ -263,7 +277,7 @@ async function fillTranslation(line) {
       const dl = line.row.querySelector('.det'); if (dl) dl.textContent = L[r.lang].name;
       const lg = line.row.querySelector('.who .lg'); if (lg) lg.textContent = L[r.lang].name;
     }
-  } else out = await translate(line.text, line.lang, to);
+  } else out = await translate(line.text, line.lang, outLang);
   if (round !== trRound) return;       // the target language changed meanwhile: a newer round fills it
   const stick = nearBottom();
   line.out = out; line.outLang = outLang;
@@ -302,14 +316,15 @@ function setLive(text, spoken) {
   clearTimeout(liveTimer);
   const seq = ++liveSeq;
   liveTimer = setTimeout(async () => {
-    // spoken words are in the mic's language; typed words in auto mode are detected
+    // spoken words are in the mic's language; typed words in auto mode are detected; the ear hears `theirs`
     const src = spoken ? micLang() : from;
-    const out = src === 'auto' ? (await translateAuto(text, to, true)).out
+    const out = spoken === 'ear' ? await translate(text, theirs, earTarget())
+              : src === 'auto' ? (await translateAuto(text, to, true)).out
               : await translate(text, src, src === to && from === 'auto' ? otherOf(to) : to);
     if (seq === liveSeq && out) { $('#liveTr').textContent = out; $('#liveTr').dir = 'auto'; }
   }, 600);
 }
-const refreshLive = () => (micDraft ? setLive(micDraft, true) : setLive($('#typeBox').value));
+const refreshLive = () => (micDraft ? setLive(micDraft, mode === 'ear' ? 'ear' : true) : setLive($('#typeBox').value));
 
 // ---- sending a line (typed or spoken) -----------------------------------------------------------------------
 function commit(text, lang = from) {
@@ -335,50 +350,72 @@ function sendTyped() {
 
 // ---- the mic (Web Speech API) -------------------------------------------------------------------------------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, wantMic = false;
+// one recognizer at a time: mode '' (off), 'mic' (you talk) or 'ear' (you listen to someone else)
+let rec = null, mode = '';
+const recLang = m => (m === 'ear' ? theirs : micLang());
 function micUi() {
-  const b = $('#micBtn');
-  b.classList.toggle('on', wantMic);
-  b.innerHTML = wantMic ? ICONS.stop : (SR ? ICONS.mic : ICONS.micOff);
+  const b = $('#micBtn'), e = $('#earBtn');
+  b.classList.toggle('on', mode === 'mic');
+  b.innerHTML = mode === 'mic' ? ICONS.stop : (SR ? ICONS.mic : ICONS.micOff);
   b.classList.toggle('off-limits', !SR);
-  b.title = !SR ? 'Live speech isn\'t available in this browser' : wantMic ? 'Stop' : `Start talking (${L[micLang()].name})`;
+  b.title = !SR ? 'Live speech isn\'t available in this browser' : mode === 'mic' ? 'Stop' : `Start talking (${L[micLang()].name})`;
   const ml = $('#micLang'); ml.textContent = micLang().toUpperCase(); ml.title = `The mic listens in ${L[micLang()].name}`; ml.hidden = !SR;
-  $('#emptyTxt').textContent = wantMic ? 'Listening… start talking.' : SR ? 'Press the mic and start talking, or type below.' : 'Type below: your words and their translation appear here.';
+  e.classList.toggle('on', mode === 'ear');
+  e.innerHTML = mode === 'ear' ? ICONS.stop : ICONS.ear;
+  e.closest('.ear-wrap').hidden = !SR;
+  e.title = mode === 'ear' ? 'Stop listening' : `Listen to someone speaking ${L[theirs].name} and read it in ${L[earTarget()].name}`;
+  $('#earCode').textContent = theirs.toUpperCase();
+  $('#emptyTxt').textContent = mode === 'mic' ? 'Listening… start talking.'
+    : mode === 'ear' ? `Listening for ${L[theirs].name}… their words appear here in ${L[earTarget()].name}.`
+    : SR ? 'Press the mic and start talking, or type below. 👂 translates what someone else says.' : 'Type below: your words and their translation appear here.';
 }
-function startMic() {
+function startRec(m) {
   if (!SR) { note('Live speech needs Chrome, Edge or Safari. You can still type below.', true, 7000); return; }
-  rec = new SR();
-  rec.lang = L[micLang()].speech; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onresult = e => {
+  if (rec) { const old = rec; rec = null; old.onend = null; old.onresult = null; try { old.abort(); } catch (e) { /* stopped */ } }
+  micDraft = ''; refreshLive();
+  const r = rec = new SR();
+  const land = text => { if (m === 'ear') addLine(text, theirs, 'ear'); else commit(text, micLang()); };
+  r.lang = L[recLang(m)].speech; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.onresult = e => {
+    if (rec !== r) return;
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i];
-      if (r.isFinal) { micDraft = ''; commit(r[0].transcript, micLang()); } else interim += r[0].transcript;
+      const res = e.results[i];
+      if (res.isFinal) { micDraft = ''; land(res[0].transcript); } else interim += res[0].transcript;
     }
     micDraft = interim;
     refreshLive();
   };
-  rec.onerror = e => {
+  r.onerror = e => {
+    if (rec !== r) return;
+    const lang = L[recLang(m)].name;
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      wantMic = false;
+      mode = '';
       note(inF4T ? 'Free4Talk doesn\'t let apps use the microphone. Type below, or open Babel Live in its own browser tab to talk: quantum-f4t.github.io/f4t-apps/babel-live'
-                 : 'The microphone is blocked. Allow it in the browser (the icon in the address bar), then press the mic again.', true);
-    } else if (e.error === 'network') { wantMic = false; note('Live speech isn\'t working in this browser (Brave and Firefox don\'t support it). Use Chrome or Edge, or type below.', true); }
-    else if (e.error === 'audio-capture') { wantMic = false; note('No microphone found.', true); }
-    else if (e.error === 'language-not-supported') { wantMic = false; note(`Live speech doesn't support ${L[micLang()].name} in this browser.`, true); }
+                 : 'The microphone is blocked. Allow it in the browser (the icon in the address bar), then try again.', true);
+    } else if (e.error === 'network') { mode = ''; note('Live speech isn\'t working in this browser (Brave and Firefox don\'t support it). Use Chrome or Edge, or type below.', true); }
+    else if (e.error === 'audio-capture') { mode = ''; note('No microphone found.', true); }
+    else if (e.error === 'language-not-supported') { mode = ''; note(`Live speech doesn't support ${lang} in this browser.`, true); }
     micUi();
   };
-  rec.onend = () => {
-    if (micDraft) { commit(micDraft, micLang()); micDraft = ''; refreshLive(); }
-    if (wantMic) { try { rec.start(); return; } catch (e) { wantMic = false; } }   // the browser stops after a pause: keep going
+  r.onend = () => {
+    if (rec !== r) return;
+    if (micDraft) { land(micDraft); micDraft = ''; refreshLive(); }
+    if (mode === m) { try { r.start(); return; } catch (e) { mode = ''; } }   // the browser stops after a pause: keep going
     micUi();
   };
-  wantMic = true;
-  try { rec.start(); note(''); } catch (e) { wantMic = false; }
+  mode = m;
+  try { r.start(); note(m === 'ear' ? 'The ear hears through your microphone: use speakers (not headphones) or let the person talk near you.' : '', false, m === 'ear' ? 7000 : 0); } catch (e) { mode = ''; }
   micUi();
 }
-function stopMic() { wantMic = false; if (rec) { try { rec.stop(); } catch (e) { /* already stopped */ } } micUi(); }
-$('#micBtn').addEventListener('click', () => (wantMic ? stopMic() : startMic()));
+function stopRec() { mode = ''; if (rec) { try { rec.stop(); } catch (e) { /* already stopped */ } } micUi(); }
+const startMic = () => startRec('mic'), stopMic = stopRec;
+$('#micBtn').addEventListener('click', () => (mode === 'mic' ? stopRec() : startRec('mic')));
+$('#earBtn').addEventListener('click', () => (mode === 'ear' ? stopRec() : startRec('ear')));
+$('#earLang').addEventListener('change', e => {
+  theirs = e.target.value; store.set('babelLive.theirs', theirs);
+  if (mode === 'ear') startRec('ear'); else micUi();
+});
 
 // ---- languages ----------------------------------------------------------------------------------------------
 function setLangs(f, t, a = alt) {
@@ -386,7 +423,7 @@ function setLangs(f, t, a = alt) {
   from = f; to = t; alt = a !== t ? a : otherOf(t);
   $('#fromLang').value = from; $('#toLang').value = to;
   store.set('babelLive.from', from); store.set('babelLive.to', to); store.set('babelLive.alt', alt);
-  if (micLang() !== micBefore && wantMic) { stopMic(); setTimeout(startMic, 300); }   // speech recognition listens for the new language
+  if (micLang() !== micBefore && mode === 'mic') startRec('mic');   // speech recognition listens for the new language
   if (toChanged) retranslateAll();
   micUi();
   refreshLive();
@@ -432,3 +469,5 @@ if (f4t) {
   $('.tag').textContent = 'Type or talk: everyone reads it in their own language.';
 }
 setLangs(from, to);
+// open the connection to the translator early, so the first line doesn't wait for it
+fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=hi').catch(() => {});

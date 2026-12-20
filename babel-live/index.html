@@ -6,7 +6,8 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Babel Live</title>
 <link rel="icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=20261220b">
+<link rel="preconnect" href="https://translate.googleapis.com" crossorigin>
+<link rel="stylesheet" href="./style.css?v=20261220e">
 </head>
 <body>
 <main class="app">
@@ -50,6 +51,13 @@
       <button type="button" class="mic" id="micBtn" title="Start talking"></button>
       <span class="mic-lang" id="micLang" hidden></span>
     </div>
+    <div class="ear-wrap" hidden>
+      <button type="button" class="ear" id="earBtn" title="Listen to someone else"></button>
+      <label class="ear-lang" title="The language they speak">
+        <span id="earCode"></span>
+        <select id="earLang" aria-label="The language they speak"></select>
+      </label>
+    </div>
     <div class="type-wrap">
       <input type="text" id="typeBox" placeholder="Type here and press Enter…" autocomplete="off" spellcheck="true" maxlength="500">
     </div>
@@ -57,7 +65,7 @@
   </footer>
   <div class="note" id="note" role="status"></div>
 </main>
-<script src="./free4talk.js?v=20261220b"></script>
-<script src="./main.js?v=20261220b"></script>
+<script src="./free4talk.js?v=20261220e"></script>
+<script src="./main.js?v=20261220e"></script>
 </body>
 </html>
