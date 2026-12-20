@@ -76,9 +76,16 @@ const plMode = () => S.game.mode === 'pl';
 const mayControl = id => (id === S.me.id && isOwner()) || (!plMode() && djs().includes(id));
 const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || (!plMode() && djs().includes(S.me.id)));
 
+// Who did the last thing (shown under the title and as a short notice over the video): action -> code
+const ACT_LAST = { PLAY: 'play', PAUSE: 'pause', NEXT: 'next', PREV: 'prev', PLAY_KEY: 'pick', SEEK: 'seek', ADD: 'add',
+                   REMOVE: 'remove', MOVE_NEXT: 'upnext', ACCEPT: 'accept', ENDED: 'ended' };
+function setLast(by, code, title = '', pos) {
+  S.game.last = { by: by || '', a: code, t: (title || '').slice(0, 80), at: Date.now(), ...(pos !== undefined ? { p: Math.round(pos) } : {}) };
+}
 function applyAction(a, fromId) {
   const g = S.game;
   if (CONTROL.has(a.type) && !mayControl(fromId)) return;   // the owner checks every request
+  const target = a.k !== undefined ? (g.queue.find(t => t.k === a.k) || suggs().find(t => t.k === a.k)) : null;   // (before it changes)
   switch (a.type) {
     case 'SUGGEST': {                        // anyone: ONE waiting per person at a time, no duplicates
       if (plMode()) return;                  // a playlist can't be changed
@@ -183,6 +190,10 @@ function applyAction(a, fromId) {
       break;
     }
     default: return;
+  }
+  if (ACT_LAST[a.type]) {
+    const song = ['REMOVE', 'MOVE_NEXT', 'ACCEPT'].includes(a.type) ? target : a.type === 'ADD' ? g.queue[g.queue.length - 1] : curItem();
+    setLast(a.type === 'ENDED' ? '' : fromId, ACT_LAST[a.type], song ? titleOf(song) : '', a.type === 'SEEK' ? Number(a.pos) || 0 : undefined);
   }
   g.version += 1;
   render();
@@ -332,6 +343,7 @@ function enterPlaylist(lid, { resume = true, play = true } = {}) {
   g.suggestions = [];
   g.cur = start.k; setTimeline(startId ? Math.max(0, Number(p.pos) || 0) : 0); g.playing = play;
   store.set(MODE_KEY, p.lid);
+  setLast(S.me.id, 'pl', p.name);
   hostCommit(true);
 }
 function enterJam() {
@@ -342,6 +354,7 @@ function enterJam() {
   g.queue = j.queue; g.cur = j.cur; g.seq = Math.max(g.seq, j.seq || 1); g.suggestions = j.suggestions || [];
   setTimeline(j.pos || 0); g.playing = !!j.playing && j.queue.length > 0;
   jamStash = null; store.set(MODE_KEY, '');
+  setLast(S.me.id, 'jam');
   hostCommit(true);
 }
 function toggleShuffle() {
@@ -349,6 +362,7 @@ function toggleShuffle() {
   const g = S.game, p = plById(g.pl.lid);
   if (!p) return;
   rememberPl(); p.shuffle = !p.shuffle; savePls(); g.pl.shuffle = p.shuffle;
+  setLast(S.me.id, p.shuffle ? 'shon' : 'shoff');
   const it = curItem();
   g.queue = plQueue(p, it && it.id);
   const keep = it && g.queue.find(t => t.id === it.id);
@@ -826,6 +840,70 @@ function renderMode() {
   if (!host) closeMenu();
 }
 
+// ---- Last action: "Skipped to the next song · 12s ago · by [avatar] Bao" + a 4 s notice over the video ----
+function lastText(L) {
+  const q = L.t ? `“${L.t}”` : 'a song';
+  switch (L.a) {
+    case 'play': return 'Pressed play';
+    case 'pause': return 'Paused';
+    case 'next': return 'Skipped to the next song';
+    case 'prev': return 'Went back';
+    case 'pick': return `Played ${q}`;
+    case 'seek': return `Jumped to ${fmt(L.p || 0)}`;
+    case 'add': return `Added ${q}`;
+    case 'remove': return `Removed ${q}`;
+    case 'upnext': return `Moved ${q} up next`;
+    case 'accept': return `Added the suggestion ${q}`;
+    case 'ended': return 'Song ended: the next one started';
+    case 'pl': return `Switched to the playlist ${q}`;
+    case 'jam': return 'Switched to the Jam Session';
+    case 'shon': return 'Turned shuffle on';
+    case 'shoff': return 'Turned shuffle off';
+    default: return '';
+  }
+}
+const agoText = at => {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  return s < 5 ? 'just now' : s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`;
+};
+// "by [avatar] name" (or "by you"); nothing when that person has left or it happened on its own
+function byChip(id) {
+  const span = document.createElement('span'); span.className = 'la-by';
+  if (!id || !everyone().some(p => p.id === id)) return null;
+  span.append('by ');
+  if (id === S.me.id) { const y = document.createElement('b'); y.textContent = 'you'; span.append(y); }
+  else span.append(avatarFrame(id), nameFrame(id));
+  return span;
+}
+let lastKey = '', lastSeenAt = null, toastTimer = 0;
+function renderLast() {
+  const L = S.game.last, box = $('#lastAct');
+  if (!L || !lastText(L)) { box.hidden = true; lastKey = ''; return; }
+  const key = L.at + '|' + L.by + '|' + L.a + '|' + everyone().some(p => p.id === L.by);
+  if (key !== lastKey) {
+    lastKey = key; box.textContent = '';
+    const txt = document.createElement('span'); txt.className = 'la-txt'; txt.textContent = lastText(L); txt.title = lastText(L);
+    const ago = document.createElement('span'); ago.className = 'la-ago'; ago.id = 'lastAgo';
+    box.append(txt, ago);
+    const by = byChip(L.by); if (by) box.append(by);
+    box.hidden = false;
+    // the notice over the video: only for something new done by someone else (not what was there when you joined)
+    if (lastSeenAt !== null && L.at !== lastSeenAt && L.by && L.by !== S.me.id) showToast(L);
+    lastSeenAt = L.at;
+  }
+  if (lastSeenAt === null) lastSeenAt = L.at;
+  $('#lastAgo').textContent = '· ' + agoText(L.at);
+}
+function showToast(L) {
+  const t = $('#actToast'); t.textContent = '';
+  const txt = document.createElement('span'); txt.className = 'at-txt'; txt.textContent = lastText(L);
+  t.append(txt);
+  const by = byChip(L.by); if (by) t.append(by);
+  t.classList.remove('gone'); t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.classList.add('gone'); toastTimer = setTimeout(() => { t.hidden = true; }, 450); }, 4000);
+}
+
 // ---- Hover card: the full title (when it's cut off) + who added / suggested the song (while they're here) ----
 // Our own bubble instead of the browser tooltip: it wraps long titles and always stays inside the app window.
 const byTip = document.createElement('div'); byTip.className = 'by-tip'; byTip.hidden = true; document.body.append(byTip);
@@ -975,10 +1053,20 @@ $('#posterPlay').innerHTML = ICONS.play;
 $('#joinIco').innerHTML = ICONS.play;
 // Big video: personal view setting, remembered in this browser
 const FULL_KEY = 'geoPlayerF4T.full';
+// (only on wide windows: big video is off under 641px, where the bar must stay under the video)
+const wideMq = matchMedia('(min-width: 641px)');
+function placeControls() {
+  const pp = document.querySelector('.panel-player'), inside = document.body.classList.contains('full') && wideMq.matches;
+  if (inside && pp.parentElement !== $('#video')) $('#video').append(pp);
+  else if (!inside && pp.parentElement === $('#video')) $('#video').after(pp);
+}
+wideMq.addEventListener('change', placeControls);
 function applyFull(on) {
   document.body.classList.toggle('full', on);
+  // big video: the controls bar goes inside the video (bottom, shown on hover); back under it in the regular view
+  placeControls();
   const b = $('#fullBtn');
-  b.innerHTML = on ? ICONS.shrink + '<span>Minimize</span>' : ICONS.expand;
+  b.innerHTML = on ? ICONS.shrink : ICONS.expand;
   b.classList.toggle('on', on);
   b.title = on ? 'Regular view (only for you)' : 'Big video (only for you)';
 }
@@ -1144,6 +1232,7 @@ function render() {
   }
 
   renderPeople();
+  renderLast();
 }
 
 // Suggestions box (above the queue). Rebuilt only when it changes.
@@ -1242,6 +1331,7 @@ $('#peopleRow').addEventListener('click', e => {
 
 // Timeline + blocked-autoplay check, twice a second (no per-frame work)
 setInterval(() => {
+  if (S.game.last && $('#lastAgo')) $('#lastAgo').textContent = '· ' + agoText(S.game.last.at);
   syncPlayer();
   const item = curItem(), d = duration();
   const st = ytState(), now = performance.now();

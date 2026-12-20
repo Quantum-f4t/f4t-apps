@@ -242,7 +242,7 @@ input[type=range]:disabled { cursor: default; opacity: .5; }
      the controls (stacked), then who's listening (avatars only), then the next song. 38px = body padding + card border + card padding. */
   body.full .card { grid-template-columns: minmax(210px, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto; }
   /* overflow hidden: in a short window Listening shrinks (avatars scroll) instead of spilling over "Playing next" */
-  body.full .people { display: flex; grid-column: 1; grid-row: 2; overflow: hidden; }
+  body.full .people { display: flex; grid-column: 1; grid-row: 1 / 3; overflow: hidden; }
   /* Listening in big video: a grid of avatars; the name shows in a bubble on hover (placed by JS, position: fixed
      so the scrolling list can't clip it) */
   body.full .people-row { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px 6px; padding: 4px 2px 8px; }
@@ -253,27 +253,23 @@ input[type=range]:disabled { cursor: default; opacity: .5; }
   body.full .stage { display: contents; }
   body.full .video { grid-column: 2; grid-row: 1 / -1; align-self: center; justify-self: end;
                      width: min(calc(100vw - 38px - 12px - 210px), calc((100vh - 38px) * 16 / 9)); }
-  body.full .panel-player { grid-column: 1; grid-row: 1; margin-top: 34px; width: auto; flex-wrap: wrap; justify-content: space-between; row-gap: 10px; padding: 10px 12px; }
-  body.full .panel-player .seek { order: 0; flex-basis: 100%; }
-  body.full .panel-player .center { order: 1; flex-basis: 100%; justify-content: center; }
-  body.full .panel-player .left { order: 2; }
-  body.full .panel-player .votes { order: 3; margin-left: auto; }
-  body.full .panel-player .right { order: 4; }
-  /* "Minimize" sits in the top-left corner of the whole app window */
-  body.full #fullBtn { position: fixed; top: 14px; left: 14px; z-index: 20; width: auto; height: 30px; padding: 0 12px 0 9px;
-                       gap: 6px; font-size: 12.5px; font-weight: 600; }
+  /* Controls: a bar along the bottom of the video (moved inside #video by applyFull), shown on hover / while paused */
+  body.full .panel-player { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; width: auto; margin: 0; flex-wrap: nowrap;
+                            gap: 8px; padding: 28px 12px 9px; border: 0; border-radius: 0;
+                            background: linear-gradient(to top, rgba(0,0,0,.85), rgba(0,0,0,.5) 55%, transparent);
+                            opacity: 0; transform: translateY(10px); transition: opacity .2s, transform .2s; }
+  body.full .video:hover .panel-player, body.full .panel-player:focus-within, body.full:not(.is-playing) .panel-player { opacity: 1; transform: none; }
+  body.full .panel-player .seek { color: #d1d5db; }
+  body.full .act-toast { bottom: 64px; }
+  /* "Minimize" = the last button of the bar (bottom right of the video) */
+  body.full #fullBtn { position: static; }
   body.full .up-next:not([hidden]) { display: block; grid-column: 1; grid-row: 3; }
 }
 /* Short app window in big video: compact player (2 rows: buttons + time bar, then volume + votes),
    no Listening hint, tighter spacing, so everything keeps its own room */
 @media (min-width: 641px) and (max-height: 480px) {
   body.full .card { row-gap: 8px; }
-  body.full .panel-player { margin-top: 30px; row-gap: 6px; padding: 8px 10px; }
-  body.full .panel-player .center { order: 0; flex-basis: auto; }
-  body.full .panel-player .seek { order: 1; flex: 1 1 0; flex-basis: 0; min-width: 120px; }
-  body.full #playBtn { width: 32px; height: 32px; }
-  body.full #playBtn svg { width: 15px; height: 15px; }
-  body.full .skip { width: 26px; height: 26px; }
+  body.full .panel-player { padding: 22px 10px 7px; }
   body.full .people { padding: 6px 6px; }
   body.full .people-hint { display: none; }
   body.full .people-head { padding-bottom: 2px; }
@@ -284,7 +280,7 @@ input[type=range]:disabled { cursor: default; opacity: .5; }
 /* Very short: no room for Listening (it's back when the window is taller or in the normal view); next song moves up */
 @media (min-width: 641px) and (max-height: 250px) {
   body.full .people { display: none; }
-  body.full .up-next:not([hidden]) { grid-row: 2; align-self: start; }
+  body.full .up-next:not([hidden]) { grid-row: 1; align-self: start; }
 }
 .up-next { display: none; padding: 10px; border-radius: 14px; background: var(--panel1); border: 1px solid var(--panel1-border); min-width: 0; }
 .up-next.can-play { cursor: pointer; transition: background .15s, border-color .15s; }
@@ -312,6 +308,24 @@ input[type=range]:disabled { cursor: default; opacity: .5; }
 #urlInput:focus { border-color: var(--hi); box-shadow: 0 0 0 3px rgba(99,102,241,.18); }
 #statusMsg { font-size: 12px; color: var(--muted); margin-top: 8px; }
 .bar[hidden], .pl-note[hidden] { display: none; }
+/* Last action, under the song title */
+.last-act { display: flex; align-items: center; gap: 5px; margin-top: 5px; height: 18px; min-width: 0; font-size: 12px; color: var(--muted); }
+.last-act[hidden] { display: none; }
+.last-act .la-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c5c9d2; }
+.last-act .la-ago { flex: none; white-space: nowrap; }
+.la-by { flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.la-by b { color: #e5e7eb; font-weight: 600; }
+.la-by .by-nm { width: 96px; }
+/* the same, as a 4 s notice over the video when someone else does something */
+.act-toast { position: absolute; left: 12px; bottom: 12px; z-index: 4; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px);
+             padding: 6px 12px; border-radius: 999px; background: rgba(10,11,15,.72); border: 1px solid rgba(255,255,255,.14);
+             backdrop-filter: blur(6px); color: #fff; font-size: 12.5px; font-weight: 500; pointer-events: none;
+             animation: toastIn .25s ease-out; transition: opacity .4s; }
+.act-toast[hidden] { display: none; }
+.act-toast.gone { opacity: 0; }
+.act-toast .at-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-toast .la-by { color: rgba(255,255,255,.75); }
+@keyframes toastIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 /* "Start here": an empty app makes the link box glow and pulse until someone uses it */
 body.start-here #urlInput { border-color: var(--hi); }
 body.start-here .url-wrap::after { content: ''; position: absolute; inset: -2px; border-radius: 12px; border: 2px solid var(--hi);
