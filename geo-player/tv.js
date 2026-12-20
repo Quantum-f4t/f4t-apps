@@ -63,8 +63,8 @@ async function tvStart(ch, key) {
   try { await loadHls(); } catch (e) {}
   if (key !== tvKey) return;
   if (window.Hls && Hls.isSupported()) {
-    // subtitles / closed captions: read, but shown only when this person turned CC on (showCaptions)
-    const h = new Hls({ maxBufferLength: 20, backBufferLength: 30, subtitleDisplay: ccOn });
+    // subtitles / closed captions: read, drawn by us only when this person turned CC on (showCaptions)
+    const h = new Hls({ maxBufferLength: 20, backBufferLength: 30, subtitleDisplay: false });
     tvHls = h;
     let started = false;
     h.on(Hls.Events.ERROR, (_, d) => { if (d && d.fatal && h === tvHls) { if (started && d.type === Hls.ErrorTypes.MEDIA_ERROR) h.recoverMediaError(); else next(); } });
@@ -85,18 +85,27 @@ function tvGo() {
     if (!tvVid.muted) { tvSoundOn = false; tvApplyVolume(); tvVid.play().catch(() => {}); renderTvBits(); }
   });
 }
-// captions off on every player (also Safari's built-in HLS, which adds caption tracks itself)
 // ---- subtitles: a personal CC switch (off by default, remembered per browser) ----
-// One track is shown: the newest English one, else the newest (old channels' tracks are emptied by tvStop, and
-// hls.js may reuse them for the new channel).
-const CC_KEY = 'geoPlayerF4T.tvCc';
+// We draw them ourselves (#tvCap) instead of the browser: the browser showed roll-up TV captions twice and in a
+// plain style. The chosen track stays 'hidden' (its cues are readable, nothing drawn) and each cuechange redraws:
+// centred, the 2 newest lines, at the bottom. Style (4 looks) and size (3) are personal and remembered.
+// Track choice: the newest English one, else the newest.
+const CC_KEY = 'geoPlayerF4T.tvCc', CAP_STYLE_KEY = 'geoPlayerF4T.capStyle', CAP_SIZE_KEY = 'geoPlayerF4T.capSize';
+const CAP_STYLES = ['White, shadow', 'Yellow, shadow', 'White on dark', 'Yellow on dark'];
+const CAP_SIZES = ['Small', 'Medium', 'Large'], CAP_SCALE = [0.045, 0.058, 0.075];   // share of the picture's height
 let ccOn = store.get(CC_KEY) === '1';
+let capStyle = Math.min(3, Math.max(0, +store.get(CAP_STYLE_KEY) || 0));
+let capSize = store.get(CAP_SIZE_KEY) === null ? 1 : Math.min(2, Math.max(0, +store.get(CAP_SIZE_KEY) || 0));
+let capTrack = null;
 function showCaptions() {
   const list = [...tvVid.textTracks].filter(t => t.kind === 'captions' || t.kind === 'subtitles');
-  const pick = [...list].reverse().find(t => /^en/i.test(t.language || '')) || list[list.length - 1];
-  for (const t of tvVid.textTracks) t.mode = ccOn && t === pick ? 'showing' : 'disabled';
+  const pick = [...list].reverse().find(t => /^en/i.test(t.language || '')) || list[list.length - 1] || null;
+  for (const t of tvVid.textTracks) t.mode = ccOn && t === pick ? 'hidden' : 'disabled';
+  if (capTrack && capTrack !== pick) capTrack.oncuechange = null;
+  capTrack = pick;
+  if (pick) pick.oncuechange = renderCues;
   if (tvHls) {
-    tvHls.subtitleDisplay = ccOn;
+    tvHls.subtitleDisplay = false;   // hls.js must not draw them either
     if (ccOn && tvHls.subtitleTrack === -1 && tvHls.subtitleTracks && tvHls.subtitleTracks.length) {
       const en = tvHls.subtitleTracks.findIndex(t => /^en/i.test(t.lang || ''));
       tvHls.subtitleTrack = en >= 0 ? en : 0;
@@ -106,13 +115,56 @@ function showCaptions() {
   b.classList.toggle('on', ccOn);
   b.title = ccOn ? 'Subtitles on (only for you). Click to turn them off.' : 'Subtitles off (only for you). Click to turn them on, when the channel has them.';
   b.setAttribute('aria-pressed', String(ccOn));
+  document.body.classList.toggle('cc-on', ccOn);
+  paintCapButtons();
+  renderCues();
 }
-
+// the 2 newest lines of what's on air now; roll-up captions repeat a line while it grows: keep only its longest form
+function renderCues() {
+  const box = $('#tvCap');
+  const cues = ccOn && capTrack && capTrack.activeCues ? [...capTrack.activeCues].sort((x, y) => x.startTime - y.startTime) : [];
+  const lines = [];
+  for (const c of cues) {
+    for (let ln of String(c.text || '').replace(/<[^>]*>/g, '').split('\n')) {
+      ln = ln.replace(/\s+/g, ' ').trim();
+      if (!ln) continue;
+      const i = lines.findIndex(x => x === ln || ln.startsWith(x) || x.startsWith(ln));
+      if (i >= 0) { if (ln.length > lines[i].length) lines[i] = ln; continue; }
+      lines.push(ln);
+    }
+  }
+  const show = lines.slice(-2);
+  box.textContent = '';
+  show.forEach(ln => { const sp = document.createElement('span'); sp.textContent = ln; box.append(sp); });
+  box.hidden = !show.length;
+}
+function paintCapButtons() {
+  const box = $('#tvCap');
+  box.className = 'tv-cap cap-' + capStyle;
+  const st = $('#ccStyleBtn'), sz = $('#ccSizeBtn');
+  st.innerHTML = `<span class="cap-sample cap-${capStyle}">A</span>`;
+  st.title = `Subtitle style: ${CAP_STYLES[capStyle]} (click for the next one)`;
+  sz.title = `Subtitle size: ${CAP_SIZES[capSize]} (click for the next one)`;
+  sz.dataset.size = capSize;
+  fitCaptions();
+}
+function fitCaptions() {
+  const h = $('#video').clientHeight || 300;
+  $('#tvCap').style.fontSize = Math.max(11, Math.round(h * CAP_SCALE[capSize])) + 'px';
+}
+new ResizeObserver(fitCaptions).observe($('#video'));
+$('#ccStyleBtn').addEventListener('click', () => {
+  capStyle = (capStyle + 1) % 4; store.set(CAP_STYLE_KEY, String(capStyle)); paintCapButtons();
+  status('Subtitles: ' + CAP_STYLES[capStyle].toLowerCase());
+});
+$('#ccSizeBtn').addEventListener('click', () => {
+  capSize = (capSize + 1) % 3; store.set(CAP_SIZE_KEY, String(capSize)); paintCapButtons();
+  status('Subtitle size: ' + CAP_SIZES[capSize].toLowerCase());
+});
 $('#ccBtn').addEventListener('click', () => {
   ccOn = !ccOn; store.set(CC_KEY, ccOn ? '1' : '0'); showCaptions();
   status(ccOn ? 'Subtitles on (only for you), when the channel has them.' : 'Subtitles off.');
 });
-showCaptions();
 function bindVideo(v) {
   v.textTracks.addEventListener('addtrack', showCaptions);
   v.addEventListener('loadedmetadata', showCaptions);
@@ -123,6 +175,7 @@ function freshVideo() {
   const v = document.createElement('video');
   v.className = 'tv-video'; v.id = 'tvVideo'; v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true;
   tvVid.replaceWith(v); tvVid = v; bindVideo(v); tvApplyVolume();
+  if (capTrack) capTrack.oncuechange = null; capTrack = null; renderCues();
 }
 bindVideo(tvVid);
 // volume is personal (main.js volume / muted); no sound while the app is minimized (Free4Talk rule)
@@ -172,9 +225,8 @@ function buildList() {
     const li = document.createElement('li'); li.className = 'tv-row';
     if (cur && cur.n === c[0] && cur.u[0] === c[3][0]) li.classList.add('on');
     const nm = document.createElement('span'); nm.className = 'tv-name'; nm.textContent = c[0];
-    const k = document.createElement('span'); k.className = 'tv-k'; k.textContent = c[1];
-    const txt = document.createElement('span'); txt.className = 'tv-txt'; txt.append(nm, k);
-    li.append(logoImg(c[2], c[0]), txt);
+    li.title = c[0] + ' · ' + c[1];
+    li.append(logoImg(c[2], c[0]), nm);
     li.addEventListener('click', () => {
       if (!iCanControl()) { status('Only the host and co‑hosts change the channel.'); return; }
       act({ type: 'CHANNEL', ch: { n: c[0], k: c[1], l: c[2], u: c[3] } });
@@ -198,13 +250,14 @@ function renderTv() {
     applyFull(on || store.get(FULL_KEY) === '1');
     if (on) loadDir(); else { tvStop(); tvMsg(''); }
   }
-  if (!on) return;
+  if (!on) { renderTvBits(); return; }   // (hides the badge, messages, sound button, subtitles)
   const ch = tvCh();
   if (ch) tvPlay(ch); else if (tvKey) tvStop();
   // the list's "playing now" mark
   const lk = ch ? ch.n + '|' + ch.u[0] : '';
   if (lk !== tvListKey) { tvListKey = lk; buildList(); }
-  $('#tvDirHint').textContent = iCanControl() ? 'Pick a channel for everyone' : 'The host and co‑hosts pick the channel';
+  $('#tvDirHint').textContent = iCanControl() ? '' : 'Host & co‑hosts pick';
+  $('#tvExit').hidden = !(isOwner() && S.ready);
   renderTvBits();
 }
 function renderTvBits() {
@@ -219,5 +272,13 @@ function renderTvBits() {
   $('#tvNone').textContent = iCanControl() ? 'Pick a channel on the left to start watching together.' : 'Waiting for the host or a co‑host to pick a channel…';
   $('#tvLoad').hidden = !on || !ch || tvState !== 'loading';
   $('#tvSound').hidden = !on || !ch || tvSoundOn || tvState === 'error';
-  document.body.classList.toggle('is-playing', on && tvState === 'playing');
+  if (on) document.body.classList.toggle('is-playing', tvState === 'playing');
+  if (!on) $('#tvCap').hidden = true;
 }
+
+// ---- TV on / off buttons (host): TV icon beside the Jam Session pill; "Exit TV" at the top of the channel list ----
+$('#tvBtn').innerHTML = ICONS.tv;
+$('#tvBtn').addEventListener('click', () => { if (isOwner()) act({ type: 'TV', on: true }); });
+$('#tvExit').innerHTML = ICONS.jam + '<span>Exit TV</span>';
+$('#tvExit').addEventListener('click', () => { if (isOwner()) act({ type: 'TV', on: false }); });
+showCaptions();

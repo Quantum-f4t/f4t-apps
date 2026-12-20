@@ -977,6 +977,7 @@ function renderMode() {
   b.innerHTML = (pl ? ICONS.list : ICONS.jam) + '<span class="mode-name"></span>' + (host ? `<span class="mode-caret">${ICONS.caret}</span>` : '');
   b.querySelector('.mode-name').textContent = pl ? name : 'Jam Session';
   b.classList.toggle('ro', !host); b.classList.toggle('pl', pl);
+  $('#tvBtn').hidden = !host;   // TV mode switch (tv.js), host only
   b.title = host ? 'Switch between the Jam Session and your playlists'
     : pl ? 'The host is playing a playlist: just listen and like' : 'Jam Session: DJs add songs, everyone suggests';
   $('#shuffleBtn').hidden = !(pl && host);
@@ -1489,9 +1490,6 @@ function settingRow(icon, label, on, tip, onClick) {
 function buildSettings() {
   const m = $('#setMenu'); m.textContent = '';
   const head = document.createElement('div'); head.className = 'set-head'; head.textContent = 'Host settings'; m.append(head);
-  m.append(settingRow(ICONS.tv, 'TV mode', !!S.game.tv,
-    'Everyone watches live TV together. You and your co‑hosts (your DJs) pick the channel. Turn it off to go back to the music.',
-    () => { act({ type: 'TV', on: !S.game.tv }); buildSettings(); }));
   m.append(settingRow(ICONS.dj, 'Keep DJs for good', keepDjs(),
     'On: the people you make DJ stay DJ, even when they come back another day. Off: they stay DJ until midnight.',
     () => {

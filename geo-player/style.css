@@ -630,3 +630,59 @@ body.tv .cc-btn { display: flex !important; }
 .cc-btn.on { color: #fff; background: var(--hi) !important; }
 body.tv .panel-player .right { display: flex !important; gap: 6px; }
 @media (max-width: 640px) { body.tv .panel-player .right { display: flex !important; } }
+
+/* TV switch beside the Jam Session pill (host only) */
+.tv-btn { width: 32px; height: 32px; border-radius: 50%; color: var(--hi); background: var(--panel-btn); border: 1px solid var(--border); }
+.tv-btn svg { width: 17px; height: 17px; }
+.tv-btn:hover { border-color: var(--hi-border); background: var(--hi-bg); }
+.tv-btn[hidden] { display: none; }
+/* "Exit TV" (host): top right of the channel list */
+.tv-exit { margin-left: auto; display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px;
+           font-size: 11.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text);
+           background: var(--panel-btn); border: 1px solid var(--border); }
+.tv-exit svg { width: 13px; height: 13px; color: var(--hi); }
+.tv-exit:hover { border-color: var(--hi-border); background: var(--hi-bg); }
+.tv-exit[hidden] { display: none; }
+.tv-hint:empty { display: none; }
+/* never any TV overlay outside TV mode (the badge once stayed on the YouTube screen) */
+body:not(.tv) :is(.tv-badge, .tv-none, .tv-load, .tv-msg, .tv-sound, .tv-cap) { display: none !important; }
+
+/* Subtitles drawn by tv.js: centred, 2 lines max, at the bottom; 4 looks (cap-0..3), size set in px by fitCaptions */
+.tv-cap { position: absolute; left: 50%; bottom: max(6%, 14px); z-index: 3; transform: translateX(-50%); width: max-content; max-width: 88%;
+          display: flex; flex-direction: column; align-items: center; gap: .12em; text-align: center; pointer-events: none;
+          font-weight: 600; line-height: 1.25; transition: bottom .2s; }
+.tv-cap[hidden] { display: none; }
+.tv-cap span { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.tv .video:hover .tv-cap, body.tv:not(.is-playing) .tv-cap { bottom: calc(max(6%, 14px) + 46px); }   /* above the controls bar */
+.cap-0 span, .cap-1 span { text-shadow: 0 0 3px #000, 0 2px 4px #000, 0 0 1px #000, 1px 1px 0 #000; }
+.cap-0 span, .cap-2 span { color: #fff; }
+.cap-1 span, .cap-3 span { color: #ffe14d; }
+.cap-2 span, .cap-3 span { background: rgba(0,0,0,.62); padding: .06em .45em; border-radius: .25em; }
+/* the style / size buttons: only with CC on, in TV mode */
+.cc-opt { display: none !important; }
+body.tv.cc-on .cc-opt { display: flex !important; align-items: center; justify-content: center; }
+.cap-sample { font-size: 14px; font-weight: 800; line-height: 1; }
+.cap-sample.cap-0 { color: #fff; text-shadow: 0 1px 2px #000; }
+.cap-sample.cap-1 { color: #ffe14d; text-shadow: 0 1px 2px #000; }
+.cap-sample.cap-2 { color: #fff; background: #111; padding: 2px 4px; border-radius: 3px; }
+.cap-sample.cap-3 { color: #ffe14d; background: #111; padding: 2px 4px; border-radius: 3px; }
+.cc-size { gap: 1px; font-weight: 800; color: var(--icon); }
+.cc-size .a1 { font-size: 10px; } .cc-size .a2 { font-size: 15px; }
+.cc-size[data-size="0"] .a1, .cc-size[data-size="2"] .a2 { color: var(--hi); }
+.cc-size[data-size="1"] .a1, .cc-size[data-size="1"] .a2 { color: var(--hi); }
+
+/* Compact TV left column: less padding, one-line channel rows */
+body.tv .people { padding: 8px 10px; }
+body.tv .people-head { padding-bottom: 4px; }
+body.tv .people-hint { display: none; }
+body.tv .people-row { gap: 4px; padding: 2px 0 4px; }
+body.tv .tv-dir { padding: 8px; }
+body.tv .tv-head { padding: 0 2px 6px; align-items: center; }
+body.tv #tvSearch { height: 30px; }
+body.tv .tv-cats { padding: 6px 0 4px; gap: 4px; }
+body.tv .tv-cat { padding: 3px 9px; font-size: 11.5px; }
+.tv-row { gap: 8px; padding: 4px 6px; border-radius: 8px; }
+.tv-row .tv-name { flex: 1; min-width: 0; }
+.tv-logo { width: 38px; height: 24px; border-radius: 5px; }
+.tv-logo img { max-width: 32px; max-height: 19px; }
+@media (min-width: 641px) { body.tv .people { max-height: 26vh; } }
