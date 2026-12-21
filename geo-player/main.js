@@ -527,7 +527,8 @@ window.onYouTubeIframeAPIReady = () => {
 // above and below it, outside the clipped area. Taps on the picture still reach YouTube (needed for the sound tap).
 // Video shape. YouTube fits the picture to the iframe's WIDTH (our iframe is extra tall to hide its title bar), so a
 // video narrower than the box (4:3, square album art, Shorts) would fill the width and get cropped = zoomed in.
-// So: a centred column exactly as wide as the picture (--sl / --sw), the sides = its thumbnail blurred (.narrow).
+// The box itself takes the video's shape (setShape); when it still can't (big video keeps a minimum width for the
+// controls bar), a centred column exactly as wide as the picture (--sl / --sw), the sides = its thumbnail blurred (.narrow).
 // The shape comes from YouTube oEmbed (width/height), asked by each copy for the song it plays; Shorts = 9:16 until then.
 const arCache = {};   // video id -> width / height (0 = asking or unknown)
 const arOf = item => (item ? arCache[item.id] || (item.sh ? 9 / 16 : 0) : 0);
@@ -540,6 +541,12 @@ async function askShape(id) {
     if (j.width > 0 && j.height > 0) arCache[id] = j.width / j.height;
   } catch (e) {}
   render();
+}
+// The video box takes the video's own shape (--ar, used by style.css): 16:9, Shorts 9:16, square album art 1:1...
+// Kept between 9:16 and 2.4:1 so an odd video can't break the layout; TV and "nothing playing" = 16:9.
+function setShape(item) {
+  const a = S.game.tv ? 0 : arOf(item), ar = a ? Math.min(2.4, Math.max(9 / 16, a)) : 16 / 9;
+  document.documentElement.style.setProperty('--ar', ar.toFixed(4));
 }
 let fitSig = '';
 function fitYt() {
@@ -1304,6 +1311,7 @@ function render() {
     $('#shortBg').dataset.id = shapeId;
     if (item) { $('#shortBg').style.backgroundImage = `url("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg")`; askShape(item.id); }
   }
+  setShape(item);
   fitYt();
   const pl = plMode();
   $('#sub').textContent = !S.ready ? 'Connecting…'
