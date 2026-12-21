@@ -162,7 +162,7 @@ function showCaptions() {
   }
   const b = $('#ccBtn');
   b.classList.toggle('on', ccOn);
-  b.title = ccOn ? 'Subtitles on (only for you). Click to turn them off.' : 'Subtitles off (only for you). Click to turn them on, when the channel has them.';
+  b.title = ccOn ? 'Subtitles on (only for you). Click to turn them off.' : 'Subtitles off (only for you). Click to turn them on, when available.';
   b.setAttribute('aria-pressed', String(ccOn));
   document.body.classList.toggle('cc-on', ccOn);
   paintCapButtons();
@@ -211,8 +211,8 @@ $('#ccSizeBtn').addEventListener('click', () => {
   status('Subtitle size: ' + CAP_SIZES[capSize].toLowerCase());
 });
 $('#ccBtn').addEventListener('click', () => {
-  ccOn = !ccOn; store.set(CC_KEY, ccOn ? '1' : '0'); showCaptions();
-  status(ccOn ? 'Subtitles on (only for you), when the channel has them.' : 'Subtitles off.');
+  ccOn = !ccOn; store.set(CC_KEY, ccOn ? '1' : '0'); showCaptions(); ytCaptions(true);
+  status(ccOn ? `Subtitles on (only for you), when the ${tvOn() ? 'channel' : 'video'} has them.` : 'Subtitles off.');
 });
 function bindVideo(v) {
   v.textTracks.addEventListener('addtrack', showCaptions);
@@ -292,6 +292,30 @@ function addMyTv() {
 }
 $('#tvAddBtn').addEventListener('click', addMyTv);
 $('#tvAddName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addMyTv(); } });
+// ---- Favorites: everyone stars channels for themselves (saved in this browser for good); starred ones come first.
+// The host's own stars are shared with the room (S.game.tvFav, set only by the host's browser) and shown to guests and
+// co-hosts as "Host's pick", also moved up; nobody else can change them.
+const FAV_KEY = 'geoPlayerF4T.tvFav';
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/></svg>';
+function myFavs() {
+  try { const a = JSON.parse(store.get(FAV_KEY) || '[]'); return new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 200) : []); }
+  catch (e) { return new Set(); }
+}
+const hostFavs = () => new Set(Array.isArray(S.game.tvFav) ? S.game.tvFav : []);
+function publishFavs() {   // the host's browser shares its stars with the room
+  if (!myPlayer || !isOwner() || !S.ready) return;
+  const list = [...myFavs()].slice(0, 100);
+  if (JSON.stringify(list) === JSON.stringify(S.game.tvFav || [])) return;
+  S.game.tvFav = list; S.game.version += 1; broadcastState();
+}
+addEventListener('free4talk:ready', () => setTimeout(publishFavs, 0));
+function toggleFav(name) {
+  const f = myFavs(), on = !f.has(name);
+  if (on) f.add(name); else f.delete(name);
+  store.set(FAV_KEY, JSON.stringify([...f].slice(0, 200)));
+  publishFavs(); buildList();
+  status(on ? `“${name}” added to your favorites${myPlayer && isOwner() ? ' (everyone here sees your picks)' : ''}.` : `“${name}” removed from your favorites.`);
+}
 function buildList() {
   const ul = $('#tvList'); ul.textContent = '';
   if (!tvDir) return;
@@ -303,13 +327,25 @@ function buildList() {
   const cur = tvCh();
   const mine = myTv().map(c => [c.n, 'MyTV', '', [c.u], true]);
   const pool = tvCat === 'MyTV' ? mine : tvCat === 'All' ? [...mine, ...tvDir.ch] : tvDir.ch.filter(c => c[1] === tvCat);
-  const rows = pool.filter(c => !q || c[0].toLowerCase().includes(q));
+  const fav = myFavs(), hfav = hostFavs(), rank = c => (fav.has(c[0]) ? 0 : hfav.has(c[0]) ? 1 : 2);
+  const rows = pool.filter(c => !q || c[0].toLowerCase().includes(q)).map((c, i) => [c, i])
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   rows.forEach(c => {
     const li = document.createElement('li'); li.className = 'tv-row' + (c[4] ? ' mine' : '');
     if (cur && cur.n === c[0] && cur.u[0] === c[3][0]) li.classList.add('on');
     const nm = document.createElement('span'); nm.className = 'tv-name'; nm.textContent = c[0];
     li.title = c[4] ? c[0] + ' · MyTV · ' + c[3][0] : c[0] + ' · ' + c[1];
     li.append(logoImg(c[2], c[0]), nm);
+    const mine = fav.has(c[0]);
+    if (hfav.has(c[0]) && !(myPlayer && isOwner())) {   // guests / co-hosts: the host's favorite
+      const hb = document.createElement('span'); hb.className = 'tv-hostfav'; hb.textContent = 'Host\u2019s pick'; hb.title = 'One of the host\u2019s favorite channels';
+      li.append(hb);
+    }
+    const st = document.createElement('button'); st.type = 'button'; st.className = 'tv-fav' + (mine ? ' on' : ''); st.innerHTML = STAR;
+    st.title = mine ? 'Remove from your favorites' : 'Add to your favorites (moves it up, saved in this browser)';
+    st.setAttribute('aria-pressed', String(mine));
+    st.addEventListener('click', e => { e.stopPropagation(); toggleFav(c[0]); });
+    li.append(st);
     if (c[4]) {   // remove from MyTV
       const del = document.createElement('button'); del.type = 'button'; del.className = 'tv-del'; del.innerHTML = ICONS.x; del.title = 'Remove from MyTV';
       del.addEventListener('click', e => { e.stopPropagation(); saveMyTv(myTv().filter(x => x.u !== c[3][0]));
@@ -350,7 +386,7 @@ function renderTv() {
   const ch = tvCh();
   if (ch) tvPlay(ch); else if (tvKey) tvStop();
   // the list's "playing now" mark
-  const lk = ch ? ch.n + '|' + ch.u[0] : '';
+  const lk = (ch ? ch.n + '|' + ch.u[0] : '') + '#' + (Array.isArray(S.game.tvFav) ? S.game.tvFav.join('|') : '');
   if (lk !== tvListKey) { tvListKey = lk; buildList(); }
   $('#tvDirHint').textContent = iCanControl() ? '' : 'Host & co‑hosts pick';
   $('#tvExit').hidden = !(isOwner() && S.ready);

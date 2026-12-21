@@ -67,7 +67,7 @@ function wrapPlaylist() {
 }
 
 // Who may change the music: the host and the people the host made DJ.
-const CONTROL = new Set(['ADD', 'REMOVE', 'MOVE_NEXT', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT']);
+const CONTROL = new Set(['ADD', 'REMOVE', 'CLEAR', 'MOVE_NEXT', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT']);
 const suggs = () => (Array.isArray(S.game.suggestions) ? S.game.suggestions : []);
 const djs = () => (Array.isArray(S.game.djs) ? S.game.djs : []);
 // Playlist mode: the host plays one of their saved YouTube playlists; everyone else only listens (and likes).
@@ -80,7 +80,7 @@ const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() ||
 
 // Who did the last thing (shown under the title and as a short notice over the video): action -> code
 const ACT_LAST = { PLAY: 'play', PAUSE: 'pause', NEXT: 'next', PREV: 'prev', PLAY_KEY: 'pick', SEEK: 'seek', ADD: 'add',
-                   REMOVE: 'remove', MOVE_NEXT: 'upnext', ACCEPT: 'accept', ENDED: 'ended' };
+                   REMOVE: 'remove', CLEAR: 'clear', MOVE_NEXT: 'upnext', ACCEPT: 'accept', ENDED: 'ended' };
 function setLast(by, code, title = '', pos) {
   S.game.last = { by: by || '', a: code, t: (title || '').slice(0, 80), at: Date.now(), ...(pos !== undefined ? { p: Math.round(pos) } : {}) };
 }
@@ -135,6 +135,11 @@ function applyAction(a, fromId) {
       const wasCur = g.queue[i].k === g.cur;
       g.queue.splice(i, 1);
       if (wasCur && !goTo(i)) { g.cur = null; g.playing = false; setTimeline(0); }
+      break;
+    }
+    case 'CLEAR': {                          // host or DJ: empty the whole queue (suggestions stay)
+      if (plMode() || !g.queue.length) return;
+      g.queue = []; g.cur = null; g.playing = false; setTimeline(0);
       break;
     }
     case 'MOVE_NEXT': {                      // host or DJ: this song plays right after the current one
@@ -591,6 +596,32 @@ function syncPlayer(jumped = false) {
   }
 }
 
+// YouTube's own subtitles: off unless this person turned CC on (personal, same switch as TV mode: ccOn in tv.js).
+// YouTube switches them on by itself (the viewer's YouTube setting, or the video's default) and our player hides
+// its CC button; the iframe is also ~3x taller than the picture (fitYt), so YouTube drew them huge: one size down on wide videos.
+let ytCcFor = '';
+function ytCaptions(force) {
+  if (!ytReady || !yt.loadModule) return;
+  const on = typeof ccOn !== 'undefined' && ccOn, item = curItem(), sig = (item ? item.k : '') + '|' + on;
+  if (sig === ytCcFor && !force) return;
+  ytCcFor = sig;
+  try {
+    if (on) { yt.loadModule('captions'); yt.setOption('captions', 'fontSize', $('#ytFrame').clientWidth > 640 ? -1 : 0); }
+    else { yt.unloadModule('captions'); yt.unloadModule('cc'); }
+  } catch (e) {}
+}
+// Clear the queue: a second click within 3 s confirms (no confirm() in Free4Talk's sandbox)
+let clearArmed = 0;
+$('#clearBtn').addEventListener('click', () => {
+  const b = $('#clearBtn');
+  if (Date.now() - clearArmed > 3000) {
+    clearArmed = Date.now(); b.textContent = 'Click again to clear'; b.classList.add('armed');
+    setTimeout(() => { if (Date.now() - clearArmed >= 3000) { b.textContent = 'Clear queue'; b.classList.remove('armed'); } }, 3050);
+    return;
+  }
+  clearArmed = 0; b.textContent = 'Clear queue'; b.classList.remove('armed');
+  act({ type: 'CLEAR' });
+});
 function onYtState(e) {
   const st = e.data, item = curItem();
   // The click that unlocks sound lands on YouTube's video, which toggles it (pauses a muted one, starts a stopped one):
@@ -609,6 +640,7 @@ function onYtState(e) {
   if ((st === YS.PLAYING || st === YS.BUFFERING) && !S.game.playing && !hostGone() && !S.game.tv
       && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
   if (st === YS.PLAYING) {
+    ytCaptions();
     if (isOwner() && item && !item.title && titleAsked !== item.k) {
       const t = (yt.getVideoData && yt.getVideoData().title) || '';
       titleAsked = item.k;
@@ -998,6 +1030,7 @@ function lastText(L) {
     case 'seek': return `Jumped to ${fmt(L.p || 0)}`;
     case 'add': return `Added ${q}`;
     case 'remove': return `Removed ${q}`;
+    case 'clear': return 'Cleared the queue';
     case 'upnext': return `Moved ${q} up next`;
     case 'accept': return `Added the suggestion ${q}`;
     case 'ended': return 'Song ended: the next one started';
@@ -1323,6 +1356,7 @@ function render() {
   $('#upBtn').disabled = $('#downBtn').disabled = !item || !S.ready || !ownerId() || hostGone();
   if (voteHover) { if (item) showVoters(voteHover > 0 ? $('#upBtn') : $('#downBtn'), voteHover); else hideBy(); }   // live while hovered
   $('#emptyList').hidden = g.queue.length > 0;
+  $('#clearBtn').hidden = !canAct || pl || g.queue.length < 2;
   { // phones: the fold button's label (song count, waiting suggestions)
     const n = g.queue.length, ns = suggs().length;
     $('#qToggleTxt').textContent = `Queue · ${n} song${n === 1 ? '' : 's'}` + (ns ? ` · ${ns} suggestion${ns === 1 ? '' : 's'}` : '');

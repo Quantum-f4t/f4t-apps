@@ -475,6 +475,11 @@ body.compact #sub { font-size: 12px; }
 @media (hover: none) { .del { opacity: 1; } }
 /* Suggestions (above the queue) */
 .sugg { margin-top: 10px; padding: 8px; border-radius: 12px; border: 1px dashed var(--hi-border); background: rgba(139,147,255,.06); flex: none; }
+.q-tools { display: flex; justify-content: flex-end; padding: 0 4px 2px; }
+.q-tools:has(.q-clear[hidden]) { display: none; }
+.q-clear { background: none; border: 0; padding: 2px 4px; font: inherit; font-size: 11.5px; color: var(--icon); opacity: .7; cursor: pointer; }
+.q-clear:hover { opacity: 1; color: #fff; }
+.q-clear.armed { opacity: 1; color: #ff8a7a; }
 .sugg-head { padding: 0 4px 4px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--hi); }
 #suggList { list-style: none; margin: 0; padding: 0; max-height: 132px; overflow-y: auto; }
 #suggList li { display: flex; align-items: center; gap: 10px; padding: 5px 4px; border-radius: 8px; }
@@ -625,8 +630,7 @@ body.tv.is-playing .video:not(:hover) .tv-badge { opacity: .35; }
 }
 
 /* TV mode: personal subtitles switch (CC) in the controls bar, only in TV mode */
-.cc-btn { display: none !important; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--icon); }
-body.tv .cc-btn { display: flex !important; }
+.cc-btn { font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--icon); }
 .cc-btn.on { color: #fff; background: var(--hi) !important; }
 body.tv .panel-player .right { display: flex !important; gap: 6px; }
 @media (max-width: 640px) { body.tv .panel-player .right { display: flex !important; } }
@@ -695,6 +699,16 @@ body.tv .tv-cat { padding: 3px 9px; font-size: 11.5px; }
 #tvAddName:focus { border-color: var(--hi); }
 #tvAddBtn { flex: none; height: 30px; padding: 0 11px; border-radius: 9px; background: var(--hi); color: #fff; font-size: 12px; font-weight: 700; }
 #tvAddBtn:hover { filter: brightness(1.1); }
+.tv-fav { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px;
+          color: var(--muted); opacity: 0; }
+.tv-fav svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.tv-row:hover .tv-fav { opacity: 1; }
+.tv-fav:hover { color: #f5c542; background: rgba(245,197,66,.12); }
+.tv-fav.on { opacity: 1; color: #f5c542; }
+.tv-fav.on svg { fill: currentColor; }
+.tv-hostfav { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .03em; color: #f5c542; background: rgba(245,197,66,.12);
+              padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+@media (hover: none) { .tv-fav { opacity: .55; } }
 .tv-del { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px;
           color: var(--muted); opacity: 0; }
 .tv-del svg { width: 12px; height: 12px; }
