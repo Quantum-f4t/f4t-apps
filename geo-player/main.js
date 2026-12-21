@@ -529,18 +529,21 @@ window.onYouTubeIframeAPIReady = () => {
 // video narrower than the box (4:3, square album art, Shorts) would fill the width and get cropped = zoomed in.
 // The box itself takes the video's shape (setShape); when it still can't (big video keeps a minimum width for the
 // controls bar), a centred column exactly as wide as the picture (--sl / --sw), the sides = its thumbnail blurred (.narrow).
-// The shape comes from YouTube oEmbed (width/height), asked by each copy for the song it plays; Shorts = 9:16 until then.
+// The shape comes from the video's "original aspect ratio" thumbnail (i.ytimg.com/vi/ID/oar2.jpg): it has the video's
+// real size (a Short = 1080x1920, a square video = 1:1). NOT oEmbed: it says 16:9 for every video, Shorts included.
+// Asked by each copy for the song it plays; Shorts = 9:16 until it answers. A missing one = YouTube's 120x90 grey
+// placeholder, ignored (unknown = 16:9).
 const arCache = {};   // video id -> width / height (0 = asking or unknown)
 const arOf = item => (item ? arCache[item.id] || (item.sh ? 9 / 16 : 0) : 0);
-async function askShape(id) {
+function askShape(id) {
   if (id in arCache) return;
   arCache[id] = 0;
-  try {
-    const r = await fetch(`https://www.youtube.com/oembed?format=json&maxwidth=1000&maxheight=1000&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`);
-    const j = r.ok ? await r.json() : {};
-    if (j.width > 0 && j.height > 0) arCache[id] = j.width / j.height;
-  } catch (e) {}
-  render();
+  const img = new Image();
+  img.onload = () => {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (w > 0 && h > 0 && !(w === 120 && h === 90)) { arCache[id] = w / h; render(); }
+  };
+  img.src = `https://i.ytimg.com/vi/${id}/oar2.jpg`;
 }
 // The video box takes the video's own shape (--ar, used by style.css): 16:9, Shorts 9:16, square album art 1:1...
 // Kept between 9:16 and 2.4:1 so an odd video can't break the layout; TV and "nothing playing" = 16:9.
