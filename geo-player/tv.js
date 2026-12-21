@@ -212,7 +212,7 @@ $('#ccSizeBtn').addEventListener('click', () => {
 });
 $('#ccBtn').addEventListener('click', () => {
   ccOn = !ccOn; store.set(CC_KEY, ccOn ? '1' : '0'); showCaptions(); ytCaptions(true);
-  status(ccOn ? `Subtitles on (only for you), when the ${tvOn() ? 'channel' : 'video'} has them.` : 'Subtitles off.');
+  status(ccOn ? 'Subtitles on (only for you), when the channel has them.' : 'Subtitles off.');
 });
 function bindVideo(v) {
   v.textTracks.addEventListener('addtrack', showCaptions);
@@ -242,7 +242,7 @@ $('#tvSound').addEventListener('click', () => {
 async function loadDir() {
   if (tvDir || tvDirLoading) return;
   tvDirLoading = true;
-  try { const r = await fetch('./tv.json?v=20261220d'); tvDir = await r.json(); }
+  try { const r = await fetch('./tv.json?v=20261221a'); tvDir = await r.json(); }
   catch (e) { tvDir = null; $('#tvList').textContent = ''; $('#tvEmpty').textContent = 'The channel list couldn\'t be loaded.'; $('#tvEmpty').hidden = false; }
   tvDirLoading = false;
   buildCats(); buildList();

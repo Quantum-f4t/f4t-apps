@@ -596,13 +596,12 @@ function syncPlayer(jumped = false) {
   }
 }
 
-// YouTube's own subtitles: off unless this person turned CC on (personal, same switch as TV mode: ccOn in tv.js).
-// YouTube switches them on by itself (the viewer's YouTube setting, or the video's default) and our player hides
-// its CC button; the iframe is also ~3x taller than the picture (fitYt), so YouTube drew them huge: one size down on wide videos.
+// YouTube's own subtitles: always off. YouTube switches them on by itself (the viewer's YouTube setting, or the
+// video's default), our player hides its CC button, and the ~3x taller iframe (fitYt) made them huge.
 let ytCcFor = '';
 function ytCaptions(force) {
   if (!ytReady || !yt.loadModule) return;
-  const on = typeof ccOn !== 'undefined' && ccOn, item = curItem(), sig = (item ? item.k : '') + '|' + on;
+  const on = false, item = curItem(), sig = (item ? item.k : '') + '|' + on;
   if (sig === ytCcFor && !force) return;
   ytCcFor = sig;
   try {
