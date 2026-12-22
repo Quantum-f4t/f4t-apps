@@ -557,6 +557,9 @@ async function addPlaylist(link, name) {
 }
 
 let yt = null, ytReady = false, loadedId = null, lastCmd = 0, lastSeek = 0, notPlayingSince = 0, titleAsked = null;
+// loadAt: when the current song was handed to YouTube (a loading song must be left alone: re-seeking restarts the load)
+// driftGap: wait between catch-up jumps; it grows when jumps keep stalling (slow connection), back to 4 s otherwise
+let loadAt = 0, driftGap = 4000, bufGap = 6000;
 const YS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
 window.onYouTubeIframeAPIReady = () => {
@@ -640,7 +643,7 @@ function syncPlayer(jumped = false) {
     return;
   }
   if (item.id !== loadedId) {
-    loadedId = item.id;
+    loadedId = item.id; loadAt = performance.now(); driftGap = 4000; bufGap = 6000;
     const opts = { videoId: item.id, startSeconds: Math.max(0, expected()) };
     cmd(() => (playing ? yt.loadVideoById(opts) : yt.cueVideoById(opts)));
     return;
@@ -651,8 +654,14 @@ function syncPlayer(jumped = false) {
       lastSeek = now; cmd(() => yt.seekTo(expected(), true));
     } else if (st === YS.PLAYING) {
       const drift = Math.abs(yt.getCurrentTime() - expected());
-      if (drift > 2 && now - lastSeek > 4000) { lastSeek = now; cmd(() => yt.seekTo(expected(), true)); }
-    } else if (st !== YS.BUFFERING && st !== YS.ENDED && now - lastCmd > 1500) {
+      if (drift > 2 && now - lastSeek > driftGap) {
+        // jumping again soon after the last jump = this connection can't keep up: wait longer each time (max 30 s),
+        // or every jump restarts the download and the video never plays
+        driftGap = now - lastSeek < 20000 ? Math.min(driftGap * 2, 30000) : 4000;
+        lastSeek = now; cmd(() => yt.seekTo(expected(), true));
+      }
+    } else if (st !== YS.BUFFERING && st !== YS.ENDED && now - lastCmd > 1500 && (st !== YS.UNSTARTED || now - loadAt > 4000)) {
+      // (a new song stays UNSTARTED while it loads: don't kick it during its first 4 s)
       cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
     }
   } else {
@@ -1627,13 +1636,19 @@ function renderPeople() {
       nm.append(f4t.createClientIframe('name', p.id, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12.5px', fontWeight: '500', color: '#c5c9d2', whiteSpace: 'nowrap',
                                                          overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' }));
       nm.firstChild.setAttribute('scrolling', 'no');
-      chip.append(av, nm);
+      // the hover bubble in big video has its own name frame with the name CENTRED (we can't measure the name inside
+      // Free4Talk's frame to size the bubble, so it has a fixed width and the name sits in the middle of it)
+      const tip = document.createElement('span'); tip.className = 'tipnm';
+      tip.append(f4t.createClientIframe('name', p.id, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12.5px', fontWeight: '600', color: '#e8e9ed', whiteSpace: 'nowrap',
+                                                        overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center', width: '100%' }));
+      tip.firstChild.setAttribute('scrolling', 'no');
+      chip.append(av, nm, tip);
       // Big video shows avatars only: the name appears in a bubble just above the avatar on hover
       chip.addEventListener('mouseenter', () => {
         if (!document.body.classList.contains('full')) return;
         const r = av.getBoundingClientRect();
-        nm.style.left = Math.max(6, Math.min(innerWidth - 156, r.left + r.width / 2 - 75)) + 'px';
-        nm.style.top = Math.max(6, r.top - 36) + 'px';
+        tip.style.left = Math.max(6, Math.min(innerWidth - 136, r.left + r.width / 2 - 65)) + 'px';
+        tip.style.top = Math.max(6, r.top - 36) + 'px';
         chip.classList.add('tip');
       });
       chip.addEventListener('mouseleave', () => chip.classList.remove('tip'));
@@ -1735,7 +1750,10 @@ setInterval(() => {
   if (shouldPlay && st !== YS.PLAYING && st !== YS.BUFFERING) { if (!notPlayingSince) notPlayingSince = now; }
   else notPlayingSince = 0;
   // Refused to start with sound: start it muted instead (browsers allow that), in sync, and ask for one tap.
-  if (!soundLocked && notPlayingSince && now - notPlayingSince > 1500 && ytReady) {
+  // Someone who already tapped has the browser's permission: a song that's slow to start is just loading, so wait
+  // much longer before calling it a block (muting + restarting it made every song change slow, with a false message).
+  const lockAfter = !joined ? 1500 : st === YS.UNSTARTED ? 7000 : 3000;
+  if (!soundLocked && notPlayingSince && now - Math.max(notPlayingSince, joined ? loadAt : 0) > lockAfter && ytReady) {
     soundLocked = true;
     yt.mute();
     cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
@@ -1745,7 +1763,7 @@ setInterval(() => {
   if (soundLocked && joined && st === YS.PLAYING && unlockTried !== loadedId && now - lastCmd > 800) {
     unlockTried = loadedId; soundLocked = false; applyVolume(); render();
   }
-  const blocked = !!notPlayingSince && now - notPlayingSince > 4000;   // even muted play failed
+  const blocked = !!notPlayingSince && now - notPlayingSince > lockAfter + 2500;   // even muted play failed
   const askTap = !!item && (soundLocked || blocked);
   // A click into YouTube's player leaves it focused (works even when our page never had focus, unlike 'blur')
   const fe = document.activeElement;
@@ -1758,7 +1776,10 @@ setInterval(() => {
   // only with a song: the click must land on YouTube's own player (the only way the browser allows sound here),
   // and with an empty queue that player is hidden (.no-song), so the button would do nothing
   $('#joinBox').hidden = joined || !ytReady || !item;
-  $('#tapHint').hidden = !joined || !askTap;   // joined but this browser still refuses: the small hint
+  // The small hint only when the sound is REALLY off: playing muted after the automatic unmute try failed, or not
+  // playing at all. A song that's just loading shows the spinner, no message.
+  const reallyMuted = soundLocked && st === YS.PLAYING && unlockTried === loadedId && now - lastCmd > 1500;
+  $('#tapHint').hidden = !joined || !item || !(reallyMuted || blocked);
   // while waiting for that tap, taps must reach YouTube's video itself (no shield over it)
   $('#ytShield').hidden = !item || !joined || askTap || st === YS.CUED || st === YS.UNSTARTED;
   // Our cover (thumbnail) whenever the video isn't actually playing: hides YouTube's title, "More videos", red button.
@@ -1774,7 +1795,12 @@ setInterval(() => {
   poster.classList.toggle('loading', loading);
   // YouTube sometimes hangs in "buffering" after a song switch: give it a nudge every 6 s.
   if (st === YS.BUFFERING && shouldPlay) { if (!bufSince) bufSince = now; } else bufSince = 0;
-  if (bufSince && now - bufSince > 6000 && now - lastCmd > 6000) { bufSince = now; cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); }); }
+  // the gap doubles each time (6, 12, 24, 30 s) so a slow connection gets the time to load instead of a restart
+  if (st === YS.PLAYING) bufGap = 6000;
+  if (bufSince && now - bufSince > bufGap && now - lastCmd > bufGap) {
+    bufSince = now; bufGap = Math.min(bufGap * 2, 30000);
+    cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
+  }
   const narrow = $('#video').classList.contains('narrow');
   if (item && poster.dataset.id !== item.id + narrow) {
     poster.dataset.id = item.id + narrow;
