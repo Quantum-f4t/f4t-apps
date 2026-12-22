@@ -76,7 +76,7 @@ button svg { width: 18px; height: 18px; flex: none; }
                  font-size: 8.5px; font-weight: 800; line-height: 1.35; letter-spacing: .05em; white-space: nowrap; }
 .person .badge:empty { display: none; }
 .person.host .badge { background: #fbbf24; color: #1a1d24; }
-.person.dj .badge { background: var(--hi); color: #fff; }
+.person.dj .badge { background: #5a5fd8; color: #fff; }   /* darker than --hi so the white word reads well */
 .person .nm { flex: 1; min-width: 0; }
 .person .nm iframe { display: block; overflow: hidden; width: 100%; height: 18px; border: 0; pointer-events: none; }
 /* Free4Talk's name/avatar pages use the light scheme: match it, or Chrome paints the frame white behind our dark page */
@@ -269,7 +269,7 @@ body.vol-touch.vol-open #muteBtn { color: var(--hi); }
   body.full .people { display: flex; grid-column: 1; grid-row: 1 / 3; overflow: hidden; }
   /* Listening in big video: a grid of avatars; the name shows in a bubble on hover (placed by JS, position: fixed
      so the scrolling list can't clip it) */
-  body.full .people-row { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px 6px; padding: 4px 2px 8px; }
+  body.full .people-row { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 10px 14px; padding: 4px 2px 8px; }
   body.full .person { width: auto; padding: 5px; border-radius: 50%; }
   body.full .person .nm { position: fixed; z-index: 30; width: 150px; padding: 5px 9px; border-radius: 8px; background: #2a2f3a;
                           border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,.5); visibility: hidden; pointer-events: none; }
