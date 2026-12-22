@@ -67,7 +67,7 @@ function wrapPlaylist() {
 }
 
 // Who may change the music: the host and the people the host made DJ.
-const CONTROL = new Set(['ADD', 'REMOVE', 'CLEAR', 'MOVE_NEXT', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT']);
+const CONTROL = new Set(['ADD', 'REMOVE', 'CLEAR', 'MOVE_NEXT', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT', 'UNDO']);
 const suggs = () => (Array.isArray(S.game.suggestions) ? S.game.suggestions : []);
 const djs = () => (Array.isArray(S.game.djs) ? S.game.djs : []);
 // Playlist mode: the host plays one of their saved YouTube playlists; everyone else only listens (and likes).
@@ -84,9 +84,63 @@ const ACT_LAST = { PLAY: 'play', PAUSE: 'pause', NEXT: 'next', PREV: 'prev', PLA
 function setLast(by, code, title = '', pos) {
   S.game.last = { by: by || '', a: code, t: (title || '').slice(0, 80), at: Date.now(), ...(pos !== undefined ? { p: Math.round(pos) } : {}) };
 }
+// Undo (host/DJ, up to 3 steps, kept by the owner in S.game.undo so everyone's button knows):
+//  { u: 't', k, pos }                     = the timeline before a jump / skip: back to that song and second
+//  { u: 'r', items: [{ i, t }], k?, pos?, playing? } = songs removed (one, or the whole queue): put back where they were
+const undoList = () => (Array.isArray(S.game.undo) ? S.game.undo : []);
+function makeUndo(a) {
+  const g = S.game, cur = curItem();
+  const here = cur ? { k: cur.k, pos: Math.round(expected() * 10) / 10, playing: !!g.playing } : null;
+  const copy = o => JSON.parse(JSON.stringify(o));
+  switch (a.type) {
+    case 'SEEK': case 'NEXT': case 'PREV': case 'PLAY_KEY': return here && { u: 't', k: here.k, pos: here.pos };
+    case 'REMOVE': {
+      const i = g.queue.findIndex(t => t.k === a.k);
+      if (i < 0) return null;
+      return { u: 'r', items: [{ i, t: copy(g.queue[i]) }], ...(here && here.k === a.k ? here : {}) };
+    }
+    case 'CLEAR': return g.queue.length ? { u: 'r', items: g.queue.map((t, i) => ({ i, t: copy(t) })), ...(here || {}) } : null;
+  }
+  return null;
+}
+function pushUndo(step) {
+  const u = undoList().slice(), top = u[u.length - 1], now = Date.now();
+  // quick repeated jumps on the same song (arrow keys, dragging around) are ONE step: the first position is kept
+  if (step.u === 't' && top && top.u === 't' && top.k === step.k && now - top.at < 2500) { top.at = now; S.game.undo = u; return; }
+  step.at = now; u.push(step);
+  S.game.undo = u.slice(-3);
+}
+function applyUndo(fromId) {
+  const g = S.game, u = undoList().slice(), s = u.pop();
+  if (!s) return false;
+  g.undo = u;
+  const n = (g.flash && g.flash.n) || 0;
+  if (s.u === 't') {
+    const t = g.queue.find(x => x.k === s.k);
+    if (!t) return true;                     // that song is gone: the step is just dropped
+    g.cur = s.k; setTimeline(s.pos);
+    g.flash = { n: n + 1, ks: [] };
+    setLast(fromId, 'undot', titleOf(t), s.pos);
+    return true;
+  }
+  if (plMode()) return true;
+  const back = [];
+  s.items.slice().sort((x, y) => x.i - y.i).forEach(({ i, t }) => {
+    if (!t || !YT_ID.test(t.id) || g.queue.some(x => x.k === t.k) || g.queue.length >= 200) return;
+    g.queue.splice(Math.min(i, g.queue.length), 0, t);
+    back.push(t.k);
+  });
+  if (s.k !== undefined && back.includes(s.k)) { g.cur = s.k; setTimeline(s.pos || 0); g.playing = !!s.playing; }
+  else if (g.cur === null && g.queue.length) { g.cur = g.queue[0].k; setTimeline(0); g.playing = false; }
+  g.flash = { n: n + 1, ks: back };
+  if (back.length === 1) setLast(fromId, 'undor', titleOf(g.queue.find(x => x.k === back[0])));
+  else if (back.length) setLast(fromId, 'undorn', '', back.length);
+  return true;
+}
 function applyAction(a, fromId) {
   const g = S.game;
   if (CONTROL.has(a.type) && !mayControl(fromId)) return;   // the owner checks every request
+  const undoStep = makeUndo(a);
   const target = a.k !== undefined ? (g.queue.find(t => t.k === a.k) || suggs().find(t => t.k === a.k)) : null;   // (before it changes)
   switch (a.type) {
     case 'SUGGEST': {                        // anyone: ONE waiting per person at a time, no duplicates
@@ -196,6 +250,7 @@ function applyAction(a, fromId) {
       if (!tvAction(a, fromId)) return;
       break;
     }
+    case 'UNDO': if (!applyUndo(fromId)) return; break;
     case 'TITLE': {                          // owner fills a missing title from its own player
       const t = g.queue.find(x => x.k === a.k);
       if (fromId !== S.me.id || !t || t.title || typeof a.title !== 'string') return;
@@ -208,9 +263,10 @@ function applyAction(a, fromId) {
     const song = ['REMOVE', 'MOVE_NEXT', 'ACCEPT'].includes(a.type) ? target : a.type === 'ADD' ? g.queue[g.queue.length - 1] : curItem();
     setLast(a.type === 'ENDED' ? '' : fromId, ACT_LAST[a.type], song ? titleOf(song) : '', a.type === 'SEEK' ? Number(a.pos) || 0 : undefined);
   }
+  if (undoStep) pushUndo(undoStep);
   g.version += 1;
   render();
-  syncPlayer(a.type === 'SEEK');
+  syncPlayer(a.type === 'SEEK' || a.type === 'UNDO');
   broadcastState();
   saveQueue();
 }
@@ -363,7 +419,7 @@ function enterPlaylist(lid, { resume = true, play = true } = {}) {
   g.queue = plQueue(p, startId);
   const start = g.queue.find(t => t.id === startId) || g.queue[0];
   g.mode = 'pl'; g.pl = { lid: p.lid, name: p.name, shuffle: !!p.shuffle };
-  g.suggestions = [];
+  g.suggestions = []; g.undo = [];
   g.cur = start.k; setTimeline(startId ? Math.max(0, Number(p.pos) || 0) : 0); g.playing = play;
   store.set(MODE_KEY, p.lid);
   setLast(S.me.id, 'pl', p.name);
@@ -373,7 +429,7 @@ function enterJam() {
   if (!plMode() || !isOwner()) return;
   rememberPl();
   const g = S.game, j = jamStash || loadQueue() || { queue: [], cur: null, seq: 1, pos: 0 };
-  g.mode = 'jam'; delete g.pl;
+  g.mode = 'jam'; delete g.pl; g.undo = [];
   g.queue = j.queue; g.cur = j.cur; g.seq = Math.max(g.seq, j.seq || 1); g.suggestions = j.suggestions || [];
   setTimeline(j.pos || 0); g.playing = !!j.playing && j.queue.length > 0;
   jamStash = null; store.set(MODE_KEY, '');
@@ -806,6 +862,26 @@ $('#muteBtn').addEventListener('click', () => {
   applyVolume();
 });
 
+// ↑ / ↓ = your own volume, 5 at a time (everyone, TV mode too); a small "Volume 65%" readout shows over the video
+let volToastTimer = 0;
+addEventListener('keydown', e => {
+  if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;   // typing, search results, sliders
+  if (!$('#modeMenu').hidden || !$('#setMenu').hidden) return;                            // open menus
+  e.preventDefault();
+  const from = muted ? 0 : volume;
+  volume = Math.max(0, Math.min(100, Math.round((from + (e.key === 'ArrowUp' ? 5 : -5)) / 5) * 5));
+  muted = false;
+  store.set(VOL_KEY, volume); store.set(MUTE_KEY, '0');
+  applyVolume();
+  const v = $('#volToast');
+  v.innerHTML = (volume === 0 ? ICONS.mute : ICONS.vol) + `<span>${volume}%</span><i style="--v:${volume}%"></i>`;
+  v.hidden = false; v.classList.remove('gone');
+  clearTimeout(volToastTimer);
+  volToastTimer = setTimeout(() => { v.classList.add('gone'); volToastTimer = setTimeout(() => { v.hidden = true; }, 300); }, 1100);
+});
+
 // ---- UI actions -------------------------------------------------------------
 function parseYt(text) {
   const s = text.trim();
@@ -902,11 +978,17 @@ seekBar.addEventListener('change', () => {
 // YouTube's own keys stay off (disablekb) so nobody changes the music outside the room's control.
 let keySeek = null;   // { pos, at }: quick repeated presses add up from the last target, not the lagging player
 addEventListener('keydown', e => {
-  if (S.game.tv || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (S.game.tv || e.altKey) return;
   const t = e.target;
+  const typing = t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === 'INPUT' && t.id !== 'seekBar'));
+  // Ctrl+Z / Cmd+Z = the Undo button (not while typing: there it undoes the text)
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+    if (typing || !iCanControl() || !undoList().length) return;
+    e.preventDefault(); act({ type: 'UNDO' }); return;
+  }
+  if (e.ctrlKey || e.metaKey) return;
   // typing keeps its keys; the volume slider keeps its arrows; the play button already toggles with Space by itself
-  if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || t.id === 'playBtn' || t.id === 'volBar')) return;
-  if (t && t.tagName === 'INPUT' && t.id !== 'seekBar') return;
+  if (typing || (t && (t.id === 'playBtn' || t.id === 'volBar'))) return;
   if (!iCanControl() || !curItem()) return;
   if (e.key === ' ' || e.code === 'Space') {
     e.preventDefault();
@@ -965,6 +1047,7 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  undo: stroke('M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'),
   tv: stroke('M4 7h16a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 7z', 'M8 3l4 4 4-4', 'M8 23h8'),
   dj: stroke('M3 18v-6a9 9 0 0 1 18 0v6', 'M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z', 'M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z'),
   gear: stroke('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'),
@@ -1043,6 +1126,7 @@ function renderMode() {
   b.querySelector('.mode-name').textContent = pl ? name : 'Jam Session';
   b.classList.toggle('ro', !host); b.classList.toggle('pl', pl);
   $('#tvBtn').hidden = !host;   // TV mode switch (tv.js), host only
+  renderUndo();
   b.title = host ? 'Switch between the Jam Session and your playlists'
     : pl ? 'The host is playing a playlist: just listen and like' : 'Jam Session: DJs add songs, everyone suggests';
   $('#shuffleBtn').hidden = !(pl && host);
@@ -1050,6 +1134,22 @@ function renderMode() {
   $('#shuffleBtn').title = S.game.pl && S.game.pl.shuffle ? 'Shuffle is on (click for the playlist order)' : 'Shuffle';
   if (!host) closeMenu();
 }
+
+// Undo button (left of TV / Jam Session): host and DJs; greyed out with nothing to undo; the dot = steps left (1-3)
+function undoTitle(s) {
+  if (!s) return 'Nothing to undo';
+  if (s.u === 't') { const t = S.game.queue.find(x => x.k === s.k); return t ? `Undo: back to ${fmt(s.pos)} in “${titleOf(t)}”` : 'Undo'; }
+  return s.items.length === 1 ? `Undo: bring back “${titleOf(s.items[0].t)}”` : `Undo: bring back ${s.items.length} songs`;
+}
+function renderUndo() {
+  const b = $('#undoBtn'), u = undoList();
+  b.hidden = !iCanControl() || !!S.game.tv;
+  b.disabled = !u.length;
+  b.dataset.n = u.length || '';
+  b.title = undoTitle(u[u.length - 1]) + (u.length ? ` (${u.length} step${u.length > 1 ? 's' : ''} left, Ctrl+Z)` : '');
+}
+$('#undoBtn').innerHTML = ICONS.undo;
+$('#undoBtn').addEventListener('click', () => { if (iCanControl() && undoList().length) act({ type: 'UNDO' }); });
 
 // ---- Last action: "Skipped to the next song · 12s ago · by [avatar] Bao" + a 4 s notice over the video ----
 function lastText(L) {
@@ -1064,6 +1164,9 @@ function lastText(L) {
     case 'add': return `Added ${q}`;
     case 'remove': return `Removed ${q}`;
     case 'clear': return 'Cleared the queue';
+    case 'undot': return `Undo: back to ${fmt(L.p || 0)} in ${q}`;
+    case 'undor': return `Undo: brought back ${q}`;
+    case 'undorn': return `Undo: brought back ${L.p || 0} songs`;
     case 'upnext': return `Moved ${q} up next`;
     case 'accept': return `Added the suggestion ${q}`;
     case 'ended': return 'Song ended: the next one started';
@@ -1319,9 +1422,11 @@ function status(text, err = false) {
 function note(text, warn = false) { const el = $('#note'); el.textContent = text; el.classList.toggle('warn', warn); }
 
 let rosterKey = '', listKey = '', plNoteKey = '', plNoteTimer = 0;
+let seenFlash = null;   // last undo animation shown (S.game.flash.n)
 function render() {
   const g = S.game, item = curItem(), i = curIndex();
   const canAct = iCanControl();
+  renderUndo();
   const playing = g.playing && !hostGone();
   if (!g.tv) document.body.classList.toggle('is-playing', playing && ytState() === YS.PLAYING);
 
@@ -1429,6 +1534,20 @@ function render() {
       if (top < ul.scrollTop) ul.scrollTop = top;
       else if (bottom > ul.scrollTop + ul.clientHeight) ul.scrollTop = bottom - ul.clientHeight;
     }
+  }
+  // Undo just happened (g.flash.n changed): the songs brought back slide in with a glow, a timeline jump flashes the bar.
+  // Not on the first render (someone opening the app mid-session shouldn't see an old flash).
+  const fn = g.flash ? g.flash.n : 0;
+  if (fn !== seenFlash) {
+    if (seenFlash !== null && g.flash) {
+      const pop = el => { el.classList.remove('restored'); void el.offsetWidth; el.classList.add('restored'); };
+      if (g.flash.ks && g.flash.ks.length) {
+        let first = null;
+        g.flash.ks.forEach(k => { const li = $(`#list li[data-k="${Number(k)}"]`); if (li) { pop(li); first = first || li; } });
+        if (first) { const ul = $('#list'); if (first.offsetTop < ul.scrollTop || first.offsetTop > ul.scrollTop + ul.clientHeight - 20) ul.scrollTop = first.offsetTop - 8; }
+      } else pop($('.seek'));
+    }
+    seenFlash = fn;
   }
 
   // Big video view: "Playing next" card
@@ -1636,7 +1755,9 @@ setInterval(() => {
   if (joined && fe && fe.id === 'ytFrame') { fe.blur(); document.body.focus({ preventScroll: true }); }
   // Browsers that already play with sound (no block) don't need the prompt
   if (!joined && st === YS.PLAYING && !soundLocked && !muted && volume > 0 && S.displayMode !== 'MINIMIZED' && !yt.isMuted()) joined = true;
-  $('#joinBox').hidden = joined || !ytReady;
+  // only with a song: the click must land on YouTube's own player (the only way the browser allows sound here),
+  // and with an empty queue that player is hidden (.no-song), so the button would do nothing
+  $('#joinBox').hidden = joined || !ytReady || !item;
   $('#tapHint').hidden = !joined || !askTap;   // joined but this browser still refuses: the small hint
   // while waiting for that tap, taps must reach YouTube's video itself (no shield over it)
   $('#ytShield').hidden = !item || !joined || askTap || st === YS.CUED || st === YS.UNSTARTED;

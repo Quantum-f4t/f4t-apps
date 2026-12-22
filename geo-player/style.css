@@ -142,7 +142,7 @@ button svg { width: 18px; height: 18px; flex: none; }
 .yt-shield[hidden], .tap-hint[hidden], .video-empty[hidden] { display: none; }
 .video-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .video-empty .ev { position: relative; width: 30%; max-width: 256px; aspect-ratio: 1; border-radius: 22%; overflow: hidden; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
-/* "Join the party": until this person clicks the video once, the browser won't let it play sound.
+/* "Start watching": until this person clicks the video once, the browser won't let it play sound.
    The prompt is see-through to clicks: the click lands on YouTube's player underneath, which is what unlocks the sound. */
 .join { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center;
         gap: 10px; background: rgba(8,9,11,.55); pointer-events: none; }
@@ -724,3 +724,32 @@ body.tv .tv-cat { padding: 3px 9px; font-size: 11.5px; }
 .tv-row:hover .tv-del { opacity: 1; }
 .tv-del:hover { color: var(--danger); background: rgba(248,113,113,.12); }
 @media (hover: none) { .tv-del { opacity: 1; } }
+
+/* Undo (host/DJ): same round button as TV, left of it; greyed with nothing to undo; small dot = steps left (1-3) */
+.undo-btn { position: relative; }
+.undo-btn:disabled { opacity: .4; cursor: default; }
+.undo-btn:disabled:hover { border-color: var(--border); background: var(--panel-btn); }
+.undo-btn[data-n]:not([data-n=""])::after { content: attr(data-n); position: absolute; top: -4px; right: -4px; min-width: 14px; height: 14px;
+  padding: 0 3px; border-radius: 999px; background: var(--hi); color: #0b0b12; font-size: 9.5px; font-weight: 800; line-height: 14px;
+  text-align: center; box-shadow: 0 0 0 2px var(--bg, #111); }
+/* what Undo brought back: the song slides in with a soft glow; a timeline jump makes the bar glow once */
+#list li.restored { animation: undoIn .9s cubic-bezier(.2, .8, .3, 1); }
+@keyframes undoIn {
+  0% { opacity: 0; transform: translateX(16px); box-shadow: inset 0 0 0 1px var(--hi-border); background: var(--hi-bg); }
+  45% { opacity: 1; transform: none; box-shadow: inset 0 0 0 1px var(--hi-border); background: var(--hi-bg); }
+  100% { box-shadow: inset 0 0 0 1px transparent; }
+}
+.seek.restored input { animation: undoSeek .9s ease-out; }
+@keyframes undoSeek { 0%, 35% { filter: drop-shadow(0 0 6px var(--hi)) brightness(1.35); } 100% { filter: none; } }
+@media (prefers-reduced-motion: reduce) { #list li.restored, .seek.restored input { animation-duration: .01s; } }
+
+/* ↑ / ↓ volume readout over the video (personal) */
+.vol-toast { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px; border-radius: 999px; background: rgba(10, 12, 16, .78); color: #fff; font-size: 12.5px; font-weight: 700;
+  font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.35); transition: opacity .3s; }
+.vol-toast[hidden] { display: none; }
+.vol-toast.gone { opacity: 0; }
+.vol-toast svg { width: 16px; height: 16px; flex: none; }
+.vol-toast span { min-width: 34px; text-align: right; }
+.vol-toast i { position: relative; width: 70px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
+.vol-toast i::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--v); background: var(--hi); border-radius: 2px; }
