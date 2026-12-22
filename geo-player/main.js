@@ -898,6 +898,30 @@ seekBar.addEventListener('change', () => {
   const d = duration();
   if (d) act({ type: 'SEEK', pos: (seekBar.value / 1000) * d });
 });
+// Keyboard (host/DJ, while GEO Player has the focus): Space = play/pause, ←/→ = 5 s back/forward for everyone.
+// YouTube's own keys stay off (disablekb) so nobody changes the music outside the room's control.
+let keySeek = null;   // { pos, at }: quick repeated presses add up from the last target, not the lagging player
+addEventListener('keydown', e => {
+  if (S.game.tv || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  // typing keeps its keys; the volume slider keeps its arrows; the play button already toggles with Space by itself
+  if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || t.id === 'playBtn' || t.id === 'volBar')) return;
+  if (t && t.tagName === 'INPUT' && t.id !== 'seekBar') return;
+  if (!iCanControl() || !curItem()) return;
+  if (e.key === ' ' || e.code === 'Space') {
+    e.preventDefault();
+    act({ type: S.game.playing ? 'PAUSE' : 'PLAY' });
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const d = duration();
+    if (!d) return;
+    e.preventDefault();
+    const now = performance.now();
+    const from = keySeek && now - keySeek.at < 1500 ? keySeek.pos : (ytState() === YS.PLAYING || ytState() === YS.PAUSED ? yt.getCurrentTime() : expected());
+    const pos = Math.max(0, Math.min(d - 1, from + (e.key === 'ArrowLeft' ? -5 : 5)));
+    keySeek = { pos, at: now };
+    act({ type: 'SEEK', pos });
+  }
+});
 
 // "Playing next" card (big video): the host or a DJ clicks it to play that song now
 $('#upNext').addEventListener('click', () => {
@@ -1607,6 +1631,9 @@ setInterval(() => {
   // A click into YouTube's player leaves it focused (works even when our page never had focus, unlike 'blur')
   const fe = document.activeElement;
   if (!joined && fe && fe.id === 'ytFrame') markJoined();
+  // ...then take the keyboard back (YouTube's keys are off, so Space / arrows would go nowhere). This also makes the
+  // next tap into YouTube fire our 'blur' again, so a later "tap for sound" is still noticed.
+  if (joined && fe && fe.id === 'ytFrame') { fe.blur(); document.body.focus({ preventScroll: true }); }
   // Browsers that already play with sound (no block) don't need the prompt
   if (!joined && st === YS.PLAYING && !soundLocked && !muted && volume > 0 && S.displayMode !== 'MINIMIZED' && !yt.isMuted()) joined = true;
   $('#joinBox').hidden = joined || !ytReady;
@@ -1619,7 +1646,10 @@ setInterval(() => {
   // Shown after half a second so short hiccups don't flash; a play button instead once the browser needs a tap.
   if (shouldPlay && st !== YS.PLAYING) { if (!waitSince) waitSince = now; } else waitSince = 0;
   const loading = !!waitSince && now - waitSince > 500 && !blocked;
-  poster.hidden = !item || st === YS.PLAYING || (st === YS.BUFFERING && !loading);
+  // Paused by the host/DJ partway into the song: keep the frozen frame (a chart, lyrics...), not the thumbnail.
+  // YouTube's pause extras (title bar, "More videos") sit at the iframe's edges, which fitYt() already clips.
+  const frozen = st === YS.PAUSED && !S.game.playing && yt.getCurrentTime() > 0.5;
+  poster.hidden = !item || st === YS.PLAYING || frozen || (st === YS.BUFFERING && !loading);
   poster.classList.toggle('loading', loading);
   // YouTube sometimes hangs in "buffering" after a song switch: give it a nudge every 6 s.
   if (st === YS.BUFFERING && shouldPlay) { if (!bufSince) bufSince = now; } else bufSince = 0;
