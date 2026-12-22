@@ -472,7 +472,7 @@ function fetchPlaylistIds(lid) {
       box.remove(); resolve(ids || []);
     };
     pl = new YT.Player(el, {
-      width: 320, height: 180, host: 'https://www.youtube-nocookie.com',
+      width: 320, height: 180, host: 'https://www.youtube.com',
       playerVars: { listType: 'playlist', list: lid, autoplay: 0, controls: 0, mute: 1 },
       events: {
         onReady: () => {
@@ -562,10 +562,12 @@ let yt = null, ytReady = false, loadedId = null, lastCmd = 0, lastSeek = 0, notP
 let loadAt = 0, driftGap = 4000, bufGap = 6000;
 const YS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
+// www.youtube.com, NOT youtube-nocookie.com: on some networks YouTube refuses embeds from viewers it can't recognise
+// (error 150, likely a robot check), and nocookie never sends the viewer's YouTube login, so for them nothing played.
 window.onYouTubeIframeAPIReady = () => {
   yt = new YT.Player('ytFrame', {
     width: '100%', height: '100%',
-    host: 'https://www.youtube-nocookie.com',
+    host: 'https://www.youtube.com',
     playerVars: { playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3, disablekb: 1, fs: 0 },
     events: {
       onReady: () => { ytReady = true; fitSig = ''; fitYt(); applyVolume(); syncPlayer(); },
@@ -644,6 +646,7 @@ function syncPlayer(jumped = false) {
   }
   if (item.id !== loadedId) {
     loadedId = item.id; loadAt = performance.now(); driftGap = 4000; bufGap = 6000;
+    if (iCanControl()) setTimeout(() => { const it = curItem(); if (it && it.id === item.id) getPreviews(it.id); }, 3000);   // timeline previews
     const opts = { videoId: item.id, startSeconds: Math.max(0, expected()) };
     cmd(() => (playing ? yt.loadVideoById(opts) : yt.cueVideoById(opts)));
     return;
@@ -968,14 +971,56 @@ seekBar.addEventListener('input', () => {
 });
 // Hovering the timeline shows the time at the mouse (e.g. 2:13), so you know where a click will jump
 const seekTip = $('#seekTip');
+// ...plus a little picture of that moment, like on YouTube (only for people who can seek: host / DJs).
+// YouTube's player doesn't give these out; the free Piped servers (the ones search uses) list YouTube's preview
+// sprite sheets per video: one fetch per song, in the background. No server answering = just the time, as before.
+seekTip.innerHTML = '<span class="sp-pic"></span><span class="sp-t"></span>';
+const seekPic = seekTip.firstChild, seekTime = seekTip.lastChild;
+const prevCache = {};   // video id -> 'loading' | null (none) | { fw, fh, x, y, n, ms, urls }
+async function getPreviews(id) {
+  if (!id || id in prevCache) return;
+  prevCache[id] = 'loading';
+  const last = store.get(SEARCH_KEY);
+  const hosts = SEARCH_HOSTS.filter(h => h[0] === 'piped').sort((a, b) => (b[1] === last) - (a[1] === last));
+  for (const [, base] of hosts) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(`${base}/streams/${id}`, { signal: ctl.signal });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const lv = (Array.isArray(j.previewFrames) ? j.previewFrames : []).filter(p => p && Array.isArray(p.urls) && p.urls.length
+        && p.frameWidth > 0 && p.frameWidth <= 200 && p.durationPerFrame > 0 && p.framesPerPageX > 0 && p.framesPerPageY > 0);
+      if (!j.title && !lv.length) continue;          // an error page: try the next server
+      const p = lv.sort((a, b) => b.frameWidth - a.frameWidth)[0];
+      if (!p) { prevCache[id] = null; return; }     // the server answered: this video just has no previews
+      // straight from YouTube's image server (the Piped picture proxies are slower and often down)
+      const urls = p.urls.map(u => { try { const o = new URL(u); return o.pathname.startsWith('/sb/') ? 'https://i.ytimg.com' + o.pathname + o.search.replace(/([?&])host=[^&]*&?/, '$1').replace(/[?&]$/, '') : u; } catch (e) { return u; } });
+      prevCache[id] = { fw: p.frameWidth, fh: p.frameHeight, x: p.framesPerPageX, y: p.framesPerPageY, n: p.totalCount || 1e9, ms: p.durationPerFrame, urls };
+      urls.forEach(u => { new Image().src = u; });   // warm the sheets so hovering shows them at once
+      return;
+    } catch (e) { /* next server */ } finally { clearTimeout(timer); }
+  }
+  delete prevCache[id];                              // nobody answered: try again on a later hover
+}
 function showSeekTip(x) {
   const d = duration();
   if (!d || seekBar.disabled) { seekTip.hidden = true; return; }
   const r = seekBar.getBoundingClientRect(), f = Math.max(0, Math.min(1, (x - r.left - 6) / Math.max(1, r.width - 12)));   // 12px thumb
-  seekTip.textContent = fmt(f * d);
+  const t = f * d, item = curItem(), pv = item && prevCache[item.id];
+  seekTime.textContent = fmt(t);
+  const pic = pv && typeof pv === 'object';
+  if (pic) {
+    const per = pv.x * pv.y, i = Math.min(pv.n - 1, Math.floor((t * 1000) / pv.ms)), page = Math.min(pv.urls.length - 1, Math.floor(i / per)), k = i - Math.floor(i / per) * per;
+    Object.assign(seekPic.style, { width: pv.fw + 'px', height: pv.fh + 'px', backgroundImage: `url("${pv.urls[page]}")`,
+      backgroundSize: `${pv.x * pv.fw}px auto`, backgroundPosition: `${-(k % pv.x) * pv.fw}px ${-Math.floor(k / pv.x) * pv.fh}px` });
+  }
+  seekTip.classList.toggle('has-pic', pic);
   seekTip.hidden = false;
-  seekTip.style.left = (x - seekBar.parentElement.getBoundingClientRect().left) + 'px';
+  // keep the card inside the controls bar (the picture is wider than the time alone)
+  const box = seekBar.parentElement.getBoundingClientRect(), half = seekTip.offsetWidth / 2;
+  seekTip.style.left = Math.max(half, Math.min(box.width - half, x - box.left)) + 'px';
 }
+seekBar.addEventListener('pointerenter', () => { const it = curItem(); if (it && iCanControl()) getPreviews(it.id); });
 seekBar.addEventListener('pointermove', e => showSeekTip(e.clientX));
 seekBar.addEventListener('pointerleave', () => { seekTip.hidden = true; });
 seekBar.addEventListener('change', () => {
