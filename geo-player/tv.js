@@ -573,5 +573,36 @@ function renderTvBits() {
 $('#tvBtn').innerHTML = ICONS.tv;
 $('#tvBtn').addEventListener('click', () => { if (isOwner()) act({ type: 'TV', on: true }); });
 $('#tvExit').innerHTML = ICONS.jam + '<span>Exit TV</span>';
+// ---- Hide sidebar (personal, wide windows): only the TV picture. H toggles it for good. While hidden, the mouse at
+// the far left edge slides the sidebar in over the picture (a "peek"); it slides away when the mouse leaves it.
+// The button then says "Show sidebar": clicking it (or H) keeps it open.
+const SIDE_KEY = 'geoPlayerF4T.tvSide';
+let sideOff = store.get(SIDE_KEY) === 'off', sidePeek = false;
+const SIDE_HIDE = stroke('m11 17-5-5 5-5', 'm18 17-5-5 5-5'), SIDE_SHOW = stroke('m13 17 5-5-5-5', 'm6 17 5-5-5-5');   // « / »
+function applySide() {
+  document.body.classList.toggle('side-off', sideOff);
+  document.body.classList.toggle('side-peek', sideOff && sidePeek);
+  $('#tvSideBtn').innerHTML = sideOff ? SIDE_SHOW : SIDE_HIDE;   // just the arrow; the words are in the tooltip
+  $('#tvSideBtn').title = sideOff ? 'Show sidebar (H)' : 'Hide sidebar (H)';
+  $('#tvSideBtn').setAttribute('aria-label', sideOff ? 'Show sidebar' : 'Hide sidebar');
+  // the peeking panels: the channel list starts right under the Watching box
+  if (sideOff && sidePeek) document.documentElement.style.setProperty('--peopleH', $('#people').offsetHeight + 'px');
+}
+function setSide(off) { sideOff = off; sidePeek = false; store.set(SIDE_KEY, off ? 'off' : ''); applySide(); }
+$('#tvSideBtn').addEventListener('click', () => setSide(!sideOff));
+$('#sideEdge').addEventListener('pointerenter', () => { if (sideOff && !sidePeek) { sidePeek = true; applySide(); } });
+document.addEventListener('pointermove', e => {
+  if (!sidePeek) return;
+  if (e.target.closest && e.target.closest('#people, #tvDir, #sideEdge, .tipnm')) return;
+  sidePeek = false; applySide();
+}, { passive: true });
+document.documentElement.addEventListener('pointerleave', () => { if (sidePeek) { sidePeek = false; applySide(); } });
+addEventListener('keydown', e => {
+  if ((e.key !== 'h' && e.key !== 'H') || e.ctrlKey || e.metaKey || e.altKey || !tvOn()) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  e.preventDefault(); setSide(!sideOff);
+});
+applySide();
 $('#tvExit').addEventListener('click', () => { if (isOwner()) act({ type: 'TV', on: false }); });
 showCaptions();
