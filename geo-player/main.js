@@ -1328,6 +1328,7 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  tour: stroke('M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3', 'M12 17h.01'),
   refresh: stroke('M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'),
   fair: stroke('M16 3l4 4-4 4', 'M20 7H4', 'M8 21l-4-4 4-4', 'M4 17h16'),
   phone: stroke('M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z', 'M11 18.5h2'),
@@ -2072,6 +2073,9 @@ function buildSettings() {
       store.set(DJ_KEEP_KEY, keepDjs() ? '0' : '1'); saveDjs(); buildSettings();
       status(keepDjs() ? 'Your DJs stay DJ until you remove them.' : 'Your DJs stay DJ until midnight.');
     }));
+  m.append(actionRow(ICONS.tour, 'Take the tour',
+    'A quick step-by-step look at what GEO Player can do, part by part. Only you see it.',
+    () => { closeSettings(); if (typeof startTour === 'function') startTour(); }));
   m.append(actionRow(ICONS.refresh, 'Refresh player',
     'Reloads GEO Player with its newest version. The music carries on for everyone: the queue, the place in the song ' +
     'and the DJs come back as they were. Your own sound needs one tap on the video again after it.',
