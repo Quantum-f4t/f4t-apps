@@ -917,14 +917,12 @@ body.compact .ch-btn svg { width: 14px; height: 14px; }
   .q-tools { padding-bottom: 0; }
 }
 
-/* ---- Phone or computer: a small pale grey icon at the right of each name (like Discord) ---- */
-.person .dev { flex: none; display: flex; align-items: center; color: #6b7280; opacity: .75; }
+/* ---- Phone or computer: an icon at the right of each name (like Discord); hover = "On Phone" / "On Desktop" ---- */
+.person .dev { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px;
+               color: #a3a9b5; cursor: help; transition: color .15s, background .15s; }
 .person .dev:empty { display: none; }
-.person .dev svg { width: 13px; height: 13px; stroke-width: 1.8; }
-/* big video (avatars only): on the avatar's top-right corner, a dark disc behind it so it reads on any picture */
-@media (min-width: 641px) {
-  body.full .person { position: relative; }
-  body.full .person .dev { position: absolute; top: 1px; right: 0; width: 17px; height: 17px; justify-content: center; border-radius: 50%;
-                           background: var(--card); opacity: 1; pointer-events: none; }
-  body.full .person .dev svg { width: 11px; height: 11px; }
-}
+.person .dev svg { width: 16px; height: 16px; stroke-width: 2; }
+.person .dev:hover { color: #e5e7eb; background: rgba(255,255,255,.07); }
+/* not in big video (avatars only) nor in TV mode */
+body.tv .person .dev { display: none; }
+@media (min-width: 641px) { body.full .person .dev { display: none; } }

@@ -1916,8 +1916,8 @@ function renderPeople() {
     chip.classList.toggle('cohost', isDj && tv);
     const d = S.game.devs && S.game.devs[id], dev = chip.querySelector('.dev');
     if (dev.dataset.d !== (d || '')) { dev.dataset.d = d || ''; dev.innerHTML = d === 'm' ? ICONS.phone : d === 'd' ? ICONS.laptop : ''; }
+    dev.setAttribute('aria-label', d === 'm' ? 'On Phone' : d === 'd' ? 'On Desktop' : '');
     chip.title = (me ? 'You' : '') + (isHost ? (me ? ' · ' : '') + 'Host' : isDj ? (me ? ' · ' : '') + `${tv ? 'Co‑host' : 'DJ'}: can change ${what}` : '')
-      + (d ? ((me || isHost || isDj) ? ' · ' : '') + (d === 'm' ? 'On a phone' : 'On a computer') : '')
       + (editable && !me ? (isDj ? `\nClick to stop them changing ${what}` : `Click to let them change ${what} (${djWord()})`) : '');
   });
   $('#peopleCount').textContent = `${S.game.tv ? 'Watching' : 'Listening'} · ${people.length}`;
@@ -1977,6 +1977,12 @@ $('#qToggle').addEventListener('click', () => {
   store.set(QFOLD_KEY, folded ? '1' : '0'); setQueueFold(folded);
 });
 
+// hovering the phone / computer icon: "On Phone" / "On Desktop" in our hover card
+$('#peopleRow').addEventListener('mouseover', e => {
+  const dev = e.target.closest('.dev');
+  if (dev && dev.dataset.d) showTip(dev, dev.dataset.d === 'm' ? 'On Phone' : 'On Desktop');
+});
+$('#peopleRow').addEventListener('mouseout', e => { if (e.target.closest('.dev')) hideBy(); });
 $('#peopleRow').addEventListener('click', e => {
   const chip = e.target.closest('.person');
   if (!chip || !isOwner() || chip.dataset.id === S.me.id) return;
