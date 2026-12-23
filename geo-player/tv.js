@@ -248,14 +248,29 @@ async function loadDir() {
   buildCats(); buildList();
 }
 function buildCats() {
-  const box = $('#tvCats'); box.textContent = '';
-  if (!tvDir) return;
+  const box = $('#tvCats'), keep = box.scrollLeft; box.textContent = '';   // (rebuilding mustn't jump back to the start)
+  if (!tvDir) { catArrows(); return; }
   ['All', 'MyTV', ...tvDir.cats].forEach(c => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'tv-cat' + (c === tvCat ? ' on' : ''); b.textContent = c;
     b.addEventListener('click', () => { tvCat = c; buildCats(); buildList(); });
     box.append(b);
   });
+  box.scrollLeft = keep;
+  catArrows();
 }
+// ‹ › on the category row: only the arrow(s) with more categories that way (start: ›, middle: both, end: ‹)
+function catArrows() {
+  const box = $('#tvCats'), max = box.scrollWidth - box.clientWidth;
+  $('#tvCatsL').hidden = !(max > 2 && box.scrollLeft > 2);
+  $('#tvCatsR').hidden = !(max > 2 && box.scrollLeft < max - 2);
+}
+$('#tvCatsL').innerHTML = stroke('m15 18-6-6 6-6');
+$('#tvCatsR').innerHTML = stroke('m9 18 6-6-6-6');
+[['#tvCatsL', -1], ['#tvCatsR', 1]].forEach(([sel, dir]) => $(sel).addEventListener('click', () => {
+  const box = $('#tvCats'); box.scrollBy({ left: dir * Math.max(80, box.clientWidth * 0.7), behavior: 'smooth' });
+}));
+$('#tvCats').addEventListener('scroll', catArrows, { passive: true });
+new ResizeObserver(catArrows).observe($('#tvCats'));
 function logoImg(src, name) {
   const w = document.createElement('span'); w.className = 'tv-logo';
   const fb = () => { w.textContent = (name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase(); w.classList.add('fb'); };
@@ -273,8 +288,78 @@ function myTv() {
   catch (e) { return []; }
 }
 const saveMyTv = list => store.set(MYTV_KEY, JSON.stringify(list.slice(0, 50)));
-function addMyTv() {
+// ---- MyTV playlists: an M3U list (link or file) adds all its channels, shown only under MyTV (not in All).
+// Saved in this browser: [{ n: list name, ch: [[name, logo, url]] }], max 5 lists, 1500 channels each.
+const MYTV_LISTS_KEY = 'geoPlayerF4T.myTvLists';
+function myLists() {
+  try { const a = JSON.parse(store.get(MYTV_LISTS_KEY) || '[]'); return Array.isArray(a) ? a.filter(l => l && typeof l.n === 'string' && Array.isArray(l.ch)).slice(0, 5) : []; }
+  catch (e) { return []; }
+}
+function saveLists(lists) {
+  try { localStorage.setItem(MYTV_LISTS_KEY, JSON.stringify(lists.slice(0, 5))); return true; }
+  catch (e) { return false; }   // browser storage full
+}
+const toHttps = u => /^http:\/\//i.test(u) ? 'https://' + u.slice(7).replace(/^([^/?#]+):80(?=[/?#]|$)/, '$1') : u;
+// A channel list (not one HLS stream): #EXTINF entries and no #EXT-X- stream tags
+const isM3uList = t => /^\uFEFF?#EXTM3U/i.test(t.trim()) && /#EXTINF/i.test(t) && !/#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE)/i.test(t);
+function parseM3u(text) {
+  const out = [], seen = new Set();
+  let info = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^#EXTINF/i.test(line)) { info = line; continue; }
+    if (line[0] === '#') continue;
+    const url = toHttps(line);
+    if (httpsUrl(url) && !seen.has(url)) {
+      seen.add(url);
+      const name = info ? (info.slice(info.lastIndexOf(',') + 1).trim() || (info.match(/tvg-name="([^"]*)"/i) || [])[1] || '') : '';
+      const logo = info ? toHttps((info.match(/tvg-logo="([^"]*)"/i) || [])[1] || '') : '';
+      out.push([(name || 'Channel ' + (out.length + 1)).slice(0, 80), httpsUrl(logo) ? logo : '', url]);
+      if (out.length >= 1500) break;
+    }
+    info = null;
+  }
+  return out;
+}
+function importList(name, text) {
+  const ch = parseM3u(text);
+  if (!ch.length) { status('No channels found in that list (only https:// or http:// links are read).', true); return; }
+  const lists = myLists().filter(l => l.n !== name);
+  lists.unshift({ n: name.slice(0, 60), ch });
+  if (!saveLists(lists.slice(0, 5))) { status('That list is too big to save in this browser.', true); return; }
+  tvCat = 'MyTV'; $('#tvSearch').value = ''; $('#tvAddName').value = '';
+  buildCats(); buildList();
+  status(`“${name}”: ${ch.length} channel${ch.length > 1 ? 's' : ''} added to your MyTV (this browser only).` + (lists.length > 5 ? ' Your oldest list was removed (5 at most).' : ''));
+}
+$('#tvFile').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (f.size > 5e6) { status('That file is too big (5 MB at most).', true); return; }
+  f.text().then(t => importList(f.name.replace(/\.(m3u8?|txt)$/i, '') || 'My list', t), () => status('That file couldn\'t be read.', true));
+});
+// a pasted link: is it a whole channel list? (needs the server to allow reading it from another site)
+async function fetchList(url) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) return null; const t = (await r.text()).slice(0, 5e6); return isM3uList(t) ? t : ''; }
+  catch (e) { return null; } finally { clearTimeout(timer); }
+}
+const looksLikeList = u => /\.m3u(\?|#|$)/i.test(u) || /[?&](type|output)=m3u/i.test(u) || /m3u_plus/i.test(u);
+async function addMyTv() {
   let url = $('#tvSearch').value.trim();
+  const typedName = $('#tvAddName').value.trim();
+  const listUrl = toHttps(url);
+  if (httpsUrl(listUrl, 2000) && !/\.(ts|mp4)(\?|$)/i.test(listUrl)) {
+    $('#tvAddBtn').disabled = true;
+    const t = await fetchList(listUrl);
+    $('#tvAddBtn').disabled = false;
+    if (t) { let n = typedName; if (!n) { try { n = new URL(listUrl).hostname.replace(/^www\./, ''); } catch (e) { n = 'My list'; } } importList(n, t); return; }
+    if (t === null && looksLikeList(listUrl)) {
+      status('That list couldn\'t be read from here (its server doesn\'t allow it). Download the .m3u file, then use “Import .m3u file” in MyTV.', true);
+      return;
+    }
+  }
   // http:// can't play inside an https page (the browser blocks it): try the same link as https://
   const wasHttp = /^http:\/\//i.test(url);
   if (wasHttp) url = 'https://' + url.slice(7).replace(/^([^/?#]+):80(?=[/?#]|$)/, '$1');   // :80 is http's port
@@ -326,11 +411,18 @@ function buildList() {
   const q = link ? '' : raw.toLowerCase();
   const cur = tvCh();
   const mine = myTv().map(c => [c.n, 'MyTV', '', [c.u], true]);
-  const pool = tvCat === 'MyTV' ? mine : tvCat === 'All' ? [...mine, ...tvDir.ch] : tvDir.ch.filter(c => c[1] === tvCat);
+  // imported M3U lists: only under MyTV (not in All)
+  const lists = tvCat === 'MyTV' ? myLists() : [];
+  const fromLists = lists.flatMap(l => l.ch.filter(x => Array.isArray(x) && typeof x[0] === 'string' && httpsUrl(x[2], 2000)).map(x => [x[0], 'MyTV', httpsUrl(x[1]) ? x[1] : '', [x[2]], false, l.n]));
+  // your own channels live only under MyTV (not in All)
+  const pool = tvCat === 'MyTV' ? [...mine, ...fromLists] : tvCat === 'All' ? tvDir.ch : tvDir.ch.filter(c => c[1] === tvCat);
+  renderImport(lists);
   const fav = myFavs(), hfav = hostFavs(), rank = c => (fav.has(c[0]) ? 0 : hfav.has(c[0]) ? 1 : 2);
   const rows = pool.filter(c => !q || c[0].toLowerCase().includes(q)).map((c, i) => [c, i])
     .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
-  rows.forEach(c => {
+  // big lists: draw the first 300 (search finds the rest)
+  const SHOW = 300;
+  rows.slice(0, SHOW).forEach(c => {
     const li = document.createElement('li'); li.className = 'tv-row' + (c[4] ? ' mine' : '');
     if (cur && cur.n === c[0] && cur.u[0] === c[3][0]) li.classList.add('on');
     const nm = document.createElement('span'); nm.className = 'tv-name'; nm.textContent = c[0];
@@ -346,6 +438,22 @@ function buildList() {
     st.setAttribute('aria-pressed', String(mine));
     st.addEventListener('click', e => { e.stopPropagation(); toggleFav(c[0]); });
     li.append(st);
+    if (c[1] === 'MyTV') {   // copy the stream link (the browser clipboard is blocked in Free4Talk: copyText falls back)
+      const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'tv-ren tv-copy'; cp.innerHTML = LINK_ICO; cp.title = 'Copy the stream link';
+      cp.addEventListener('click', e => {
+        e.stopPropagation();
+        const url = c[3][0];
+        const shown = () => { cp.innerHTML = OK_ICO; cp.classList.add('done'); setTimeout(() => { cp.innerHTML = LINK_ICO; cp.classList.remove('done'); }, 1500); };
+        if (copyText(url)) { shown(); status('Stream link copied.'); return; }
+        navigator.clipboard.writeText(url).then(() => { shown(); status('Stream link copied.'); }, () => status('Copy this link: ' + url));
+      });
+      li.append(cp);
+    }
+    if (c[1] === 'MyTV') {   // rename (your channels and imported ones)
+      const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'tv-ren'; ed.innerHTML = ICONS.pen; ed.title = 'Rename';
+      ed.addEventListener('click', e => { e.stopPropagation(); startRename(li, nm, c); });
+      li.append(ed);
+    }
     if (c[4]) {   // remove from MyTV
       const del = document.createElement('button'); del.type = 'button'; del.className = 'tv-del'; del.innerHTML = ICONS.x; del.title = 'Remove from MyTV';
       del.addEventListener('click', e => { e.stopPropagation(); saveMyTv(myTv().filter(x => x.u !== c[3][0]));
@@ -361,9 +469,62 @@ function buildList() {
     });
     ul.append(li);
   });
+  if (rows.length > SHOW) {
+    const more = document.createElement('li'); more.className = 'tv-more';
+    more.textContent = `${SHOW} of ${rows.length} shown · search to find the others`;
+    ul.append(more);
+  }
   $('#tvEmpty').hidden = rows.length > 0 || link;
   $('#tvEmpty').textContent = q ? `No channel called “${raw}”.`
     : tvCat === 'MyTV' ? 'Paste a live TV link (.m3u8 or MPEG-TS) in the search box to add your own channel.' : 'No channels here.';
+}
+// Rename a MyTV channel in place (no browser prompt in Free4Talk): Enter / leaving the box saves, Escape cancels
+function startRename(li, nm, c) {
+  const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'tv-rename'; inp.value = c[0]; inp.maxLength = 80;
+  inp.setAttribute('aria-label', 'Channel name');
+  nm.replaceWith(inp); li.classList.add('renaming'); inp.focus(); inp.select();
+  let done = false;
+  const finish = save => {
+    if (done) return; done = true;
+    const name = inp.value.trim().slice(0, 80);
+    if (save && name && name !== c[0]) renameMyTv(c, name); else buildList();
+  };
+  ['click', 'pointerdown'].forEach(ev => inp.addEventListener(ev, e => e.stopPropagation()));
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+}
+function renameMyTv(c, name) {
+  const url = c[3][0];
+  if (c[4]) saveMyTv(myTv().map(x => (x.u === url ? { ...x, n: name } : x)));
+  else {
+    const lists = myLists();
+    lists.forEach(l => { if (l.n === c[5]) l.ch.forEach(x => { if (x[2] === url) x[0] = name; }); });
+    saveLists(lists);
+  }
+  const f = myFavs();   // a star follows the new name
+  if (f.has(c[0])) { f.delete(c[0]); f.add(name); store.set(FAV_KEY, JSON.stringify([...f].slice(0, 200))); publishFavs(); }
+  buildList(); status(`Renamed to “${name}”.`);
+}
+// MyTV bar: your imported lists (name · count · ✕) and the file button
+function renderImport(lists) {
+  const bar = $('#tvImport'), box = $('#tvLists');
+  bar.hidden = tvCat !== 'MyTV';
+  if (bar.hidden) return;
+  box.textContent = '';
+  lists.forEach(l => {
+    const chip = document.createElement('span'); chip.className = 'tv-listchip';
+    const nm = document.createElement('span'); nm.className = 'tv-listname'; nm.textContent = l.n;
+    const ct = document.createElement('span'); ct.className = 'tv-listcount'; ct.textContent = l.ch.length;
+    const x = document.createElement('button'); x.type = 'button'; x.innerHTML = ICONS.x; x.title = `Remove the list “${l.n}” from MyTV`;
+    x.addEventListener('click', () => {
+      const cur = tvCh(), urls = new Set(l.ch.map(c => c[2]));
+      saveLists(myLists().filter(o => o.n !== l.n));
+      if (cur && cur.u.some(u => urls.has(u)) && iCanControl()) act({ type: 'CHANNEL', off: true });   // it was on screen
+      buildList(); status(`The list “${l.n}” was removed from your MyTV.`);
+    });
+    chip.title = `${l.n} · ${l.ch.length} channels (imported list, this browser only)`;
+    chip.append(nm, ct, x); box.append(chip);
+  });
 }
 $('#tvSearch').addEventListener('input', buildList);
 $('#tvSearch').addEventListener('keydown', e => {
@@ -387,7 +548,7 @@ function renderTv() {
   if (ch) tvPlay(ch); else if (tvKey) tvStop();
   // the list's "playing now" mark
   const lk = (ch ? ch.n + '|' + ch.u[0] : '') + '#' + (Array.isArray(S.game.tvFav) ? S.game.tvFav.join('|') : '');
-  if (lk !== tvListKey) { tvListKey = lk; buildList(); }
+  if (lk !== tvListKey && !document.querySelector('.tv-rename')) { tvListKey = lk; buildList(); }   // (not mid-rename)
   $('#tvDirHint').textContent = iCanControl() ? '' : 'Host & co‑hosts pick';
   $('#tvExit').hidden = !(isOwner() && S.ready);
   renderTvBits();

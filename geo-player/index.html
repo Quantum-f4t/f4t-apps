@@ -6,7 +6,7 @@
 <!-- Free4Talk loads apps with referrerpolicy="no-referrer"; YouTube needs to know which site embeds it (Error 153 otherwise). -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>GEO Player</title>
-<link rel="stylesheet" href="./style.css?v=20261222l">
+<link rel="stylesheet" href="./style.css?v=20261222n">
 </head>
 <body>
 <main class="card">
@@ -21,7 +21,10 @@
     <input type="search" id="tvSearch" placeholder="Search, or paste a TV link (.m3u8)…" autocomplete="off" spellcheck="false" aria-label="Search channels or paste a TV link">
     <!-- a pasted link: name it and save it in MyTV (this browser only) -->
     <div class="tv-add" id="tvAdd" hidden><input type="text" id="tvAddName" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Channel name"><button type="button" id="tvAddBtn">Add to MyTV</button></div>
-    <div class="tv-cats" id="tvCats"></div>
+    <!-- categories scroll sideways: ‹ › show only when there is more that way -->
+    <div class="tv-cats-wrap"><button type="button" class="tv-cats-arrow l" id="tvCatsL" aria-label="More categories (left)" hidden></button><div class="tv-cats" id="tvCats"></div><button type="button" class="tv-cats-arrow r" id="tvCatsR" aria-label="More categories (right)" hidden></button></div>
+    <!-- MyTV only: imported M3U playlists (each with ✕) + "Import .m3u file" -->
+    <div class="tv-import" id="tvImport" hidden><div class="tv-lists" id="tvLists"></div><label class="tv-import-btn" title="Add every channel of an M3U playlist file to MyTV (saved in this browser)">Import .m3u file<input type="file" id="tvFile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/x-mpegurl,application/vnd.apple.mpegurl,text/plain" hidden></label><span class="tv-import-hint">or paste an .m3u link above</span></div>
     <ul class="tv-list" id="tvList"></ul>
     <div class="tv-empty" id="tvEmpty" hidden></div>
   </section>
@@ -141,8 +144,8 @@
   <div class="set-menu" id="setMenu" role="dialog" aria-label="Host settings" hidden></div>
   <button type="button" class="set-btn" id="setBtn" title="Host settings" aria-label="Host settings"></button>
 </div>
-<script src="./free4talk.js?v=20261222l"></script>
-<script src="./main.js?v=20261222l"></script>
-<script src="./tv.js?v=20261222l"></script>
+<script src="./free4talk.js?v=20261222n"></script>
+<script src="./main.js?v=20261222n"></script>
+<script src="./tv.js?v=20261222n"></script>
 </body>
 </html>

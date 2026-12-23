@@ -591,7 +591,17 @@ body.tv .tv-dir { display: flex; flex-direction: column; min-height: 0; padding:
 #tvSearch { height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-btn);
             color: var(--text); font: inherit; font-size: 13px; outline: none; }
 #tvSearch:focus { border-color: var(--hi); box-shadow: 0 0 0 3px rgba(99,102,241,.18); }
+.tv-cats-wrap { position: relative; flex: none; }
 .tv-cats { display: flex; gap: 5px; overflow-x: auto; padding: 8px 0 6px; scrollbar-width: none; flex: none; }
+/* ‹ › over the row's ends, on a fade so the chips slide away under them */
+.tv-cats-arrow { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; width: 34px; padding: 0; border: 0;
+  color: var(--text); cursor: pointer; }
+.tv-cats-arrow[hidden] { display: none; }
+.tv-cats-arrow.l { left: 0; justify-content: flex-start; background: linear-gradient(to right, var(--panel2) 55%, transparent); }
+.tv-cats-arrow.r { right: 0; justify-content: flex-end; background: linear-gradient(to left, var(--panel2) 55%, transparent); }
+.tv-cats-arrow svg { width: 22px; height: 22px; padding: 3px; box-sizing: border-box; border-radius: 50%; background: var(--panel-btn);
+  border: 1px solid var(--border); transition: background .15s, border-color .15s; }
+.tv-cats-arrow:hover svg { background: var(--hi-bg); border-color: var(--hi-border); color: var(--hi); }
 .tv-cats::-webkit-scrollbar { display: none; }
 .tv-cat { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted);
           background: var(--panel-btn); border: 1px solid transparent; }
@@ -774,3 +784,32 @@ body.tv .tv-cat { padding: 3px 9px; font-size: 11.5px; }
 .video.narrow .join-sub { text-align: center; max-width: 190px; line-height: 1.35; text-wrap: balance; }
 /* one play button at a time: the thumbnail's own play button hides while "Start watching" is up */
 .video:has(.join:not([hidden])) .yt-poster span { display: none; }
+
+/* MyTV: imported M3U lists + "Import .m3u file" */
+.tv-import { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 8px; flex: none; }
+.tv-import[hidden] { display: none; }
+.tv-lists { display: contents; }
+.tv-listchip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 3px 2px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; color: var(--text); background: var(--panel-btn); border: 1px solid var(--border); }
+.tv-listname { min-width: 0; max-width: 130px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-listcount { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tv-listchip button { display: flex; width: 18px; height: 18px; padding: 3px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.tv-listchip button:hover { color: var(--danger); background: var(--hover); }
+.tv-listchip button svg { width: 100%; height: 100%; }
+.tv-import-btn { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  color: var(--hi); background: var(--hi-bg); border: 1px solid var(--hi-border); }
+.tv-import-btn:hover { filter: brightness(1.15); }
+.tv-import-hint { font-size: 11px; color: var(--muted); }
+.tv-more { padding: 8px 6px; font-size: 11.5px; color: var(--muted); text-align: center; list-style: none; }
+/* ✎ rename on MyTV rows (shows on hover, like ✕) + the inline name box */
+.tv-ren { display: flex; flex: none; width: 22px; height: 22px; padding: 4px; border: 0; border-radius: 50%; background: none; color: var(--muted);
+  cursor: pointer; opacity: 0; transition: opacity .15s; }
+.tv-row:hover .tv-ren, .tv-ren:focus-visible { opacity: 1; }
+.tv-ren:hover { color: var(--hi); background: var(--hover); }
+.tv-ren svg { width: 100%; height: 100%; }
+@media (hover: none) { .tv-ren { opacity: .7; } }
+.tv-rename { flex: 1; min-width: 0; padding: 3px 7px; border-radius: 6px; font: inherit; font-size: 12.5px; color: var(--text);
+  background: var(--bg); border: 1px solid var(--hi-border); outline: none; }
+.tv-row.renaming .tv-fav, .tv-row.renaming .tv-del, .tv-row.renaming .tv-ren, .tv-row.renaming .tv-hostfav { display: none; }
+.tv-copy.done { opacity: 1; color: #4ade80; }
+.tv-row.renaming .tv-copy { display: none; }

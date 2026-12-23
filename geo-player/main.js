@@ -1085,6 +1085,7 @@ const ICONS = {
   vol: stroke('M11 5 6 9H3v6h3l5 4V5z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'),
   mute: stroke('M11 5 6 9H3v6h3l5 4V5z', 'M22 9l-6 6', 'M16 9l6 6'),
   x: stroke('M18 6 6 18', 'M6 6l12 12'),
+  pen: stroke('M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'),
   search: stroke('M21 21l-4.3-4.3', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z'),
   plus: stroke('M12 5v14', 'M5 12h14'),
   searchPlus: stroke('M21 21l-4.3-4.3', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M11 8v6', 'M8 11h6'),
