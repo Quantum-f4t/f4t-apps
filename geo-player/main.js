@@ -157,6 +157,19 @@ function applyUndo(fromId) {
   else if (back.length) setLast(fromId, 'undorn', '', back.length);
   return true;
 }
+// Fair queue (host setting, game.fair): a new song goes in by turns, so the coming songs alternate between the
+// people who added them (A1 B1 C1 A2 B2 A3...) instead of one person's ten songs playing in a row.
+// Only new songs are placed this way; the playing song and what's before it never move.
+function queueAdd(item) {
+  const g = S.game, c = curIndex();
+  if (!g.fair || plMode() || c < 0) { g.queue.push(item); return; }
+  const who = t => t.by || ('?' + t.k);
+  const up = g.queue.slice(c + 1), mine = up.filter(t => who(t) === who(item)).length, seen = {};
+  // before the first coming song that is its adder's (mine + 2)th: the new song plays in round mine + 1
+  let at = up.findIndex(t => (seen[who(t)] = (seen[who(t)] || 0) + 1) > mine + 1);
+  if (at < 0) at = up.length;
+  g.queue.splice(c + 1 + at, 0, item);
+}
 function applyAction(a, fromId) {
   const g = S.game;
   if (CONTROL.has(a.type) && !mayControl(fromId)) return;   // the owner checks every request
@@ -176,7 +189,7 @@ function applyAction(a, fromId) {
       const sg = suggs().find(x => x.k === a.k);
       if (!sg || plMode()) return;
       g.suggestions = suggs().filter(x => x.k !== a.k);
-      g.queue.push({ k: sg.k, id: sg.id, title: sg.title, by: sg.by, ...(sg.sh ? { sh: 1 } : {}) });
+      queueAdd({ k: sg.k, id: sg.id, title: sg.title, by: sg.by, ...(sg.sh ? { sh: 1 } : {}) });
       if (g.cur === null) { g.cur = sg.k; g.playing = true; setTimeline(0); }
       break;
     }
@@ -199,8 +212,9 @@ function applyAction(a, fromId) {
       if (!YT_ID.test(a.id) || g.queue.length >= 200 || plMode()) return;
       const title = typeof a.title === 'string' ? a.title.trim().slice(0, 150) : '';
       // sh: a YouTube Short (vertical); by: who added it (participant id, shown on hover while they're here)
-      g.queue.push({ k: g.seq++, id: a.id, title, by: fromId, ...(a.sh ? { sh: 1 } : {}) });
-      if (g.cur === null) { g.cur = g.queue[g.queue.length - 1].k; g.playing = true; setTimeline(0); }
+      const item = { k: g.seq++, id: a.id, title, by: fromId, ...(a.sh ? { sh: 1 } : {}) };
+      queueAdd(item);
+      if (g.cur === null) { g.cur = item.k; g.playing = true; setTimeline(0); }
       break;
     }
     case 'REMOVE': {
@@ -334,6 +348,7 @@ addEventListener('free4talk:ready', () => {
     if (myPlayer && lastPl === TREND_LID) loadTrending({ play: false });
     else if (myPlayer && lastPl && plById(lastPl)) enterPlaylist(lastPl, { play: false });
     setDevice(S.me.id, MY_DEV);
+    if (myPlayer && store.get(FAIR_KEY) === '1') S.game.fair = true;   // this host's Fair queue choice
     // the DJs this host picked earlier (today, or for good)
     if (myPlayer && !djs().length) S.game.djs = loadDjs();
     broadcastState();
@@ -996,12 +1011,20 @@ async function addVideo(id, { sh = false, title: knownTitle = '' } = {}) {
     return;
   }
   if (suggest && suggs().some(t => t.by === S.me.id)) { status('You already have a song waiting. When the host or a DJ picks it (or you remove it with ✕), you can suggest another.', true); return; }
+  const typed = input.value;
   input.value = '';
   syncUrlClear();
   closeSearch();
   $('#addBtn').disabled = true;
   status(suggest ? 'Suggesting…' : 'Adding…');
-  const title = knownTitle || await fetchTitle(id);
+  // can it play here? (refused before it reaches the queue, instead of failing and being skipped for everyone)
+  const [title, ok] = await Promise.all([knownTitle || fetchTitle(id), YTD.playable(id)]);
+  if (ok && !ok.ok) {
+    $('#addBtn').disabled = false;
+    if (!input.value) { input.value = typed; syncUrlClear(); }
+    status('Not added: ' + ok.why, true);
+    return;
+  }
   act({ type: suggest ? 'SUGGEST' : 'ADD', id, title, ...(sh ? { sh: true } : {}) });
   status(suggest ? 'Suggested! The host or a DJ can add it to the queue.' : '');
   render();
@@ -1290,6 +1313,7 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  fair: stroke('M16 3l4 4-4 4', 'M20 7H4', 'M8 21l-4-4 4-4', 'M4 17h16'),
   phone: stroke('M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z', 'M11 18.5h2'),
   laptop: stroke('M5 5.5h14a1 1 0 0 1 1 1V16H4V6.5a1 1 0 0 1 1-1z', 'M2 19h20'),
   fire: stroke('M12 22c4 0 7-2.7 7-7 0-4.5-3.5-7.5-5-10-.6 2.6-2 4.3-3.5 5C9.5 8 9 6.5 9 5c-2.5 2-4 5.4-4 9 0 4.3 3 8 7 8z', 'M12 22c-1.7 0-3-1.3-3-3.2 0-1.8 1.5-3 3-4.8 1.5 1.8 3 3 3 4.8 0 1.9-1.3 3.2-3 3.2z'),
@@ -1968,9 +1992,18 @@ function settingRow(icon, label, on, tip, onClick) {
   row.addEventListener('click', () => { hideBy(); onClick(); });
   return row;
 }
+const FAIR_KEY = 'geoPlayerF4T.fairQueue';
 function buildSettings() {
   const m = $('#setMenu'); m.textContent = '';
   const head = document.createElement('div'); head.className = 'set-head'; head.textContent = 'Host settings'; m.append(head);
+  m.append(settingRow(ICONS.fair, 'Fair queue', !!S.game.fair,
+    'On: new songs take turns between the people who add them (one song each, then the next round), so nobody\'s ' +
+    'songs play ten in a row. Songs already in the queue stay where they are. Jam Session only.',
+    () => {
+      S.game.fair = !S.game.fair; store.set(FAIR_KEY, S.game.fair ? '1' : '0');
+      S.game.version += 1; broadcastState(); buildSettings(); render();
+      status(S.game.fair ? 'Fair queue on: new songs take turns between the people adding them.' : 'Fair queue off: new songs go to the end.');
+    }));
   m.append(settingRow(ICONS.dj, 'Keep DJs for good', keepDjs(),
     'On: the people you make DJ stay DJ, even when they come back another day. Off: they stay DJ until midnight.',
     () => {

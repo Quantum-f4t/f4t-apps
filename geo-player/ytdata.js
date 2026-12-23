@@ -99,6 +99,21 @@ const YTD = (() => {
       ids.forEach(id => { if (!fresh(vids[id]) && YT_RE.test(id) && !(now - (asked[id] || 0) < 60000)) { asked[id] = now; wantV.add(id); } });
       if (wantV.size) later();
     },
+    // Before a song is added: can it play inside GEO Player? { ok: true } | { ok: false, why } | null (YouTube didn't
+    // answer: let it through, the player's own error handling still skips it). Asked by the person adding (1 unit).
+    // Not caught: videos that are embeddable on paper but that a label blocks on some sites (rare).
+    async playable(id) {
+      if (!YT_RE.test(id)) return null;
+      const j = await ytdGetJson('videos', { part: 'status,contentDetails,snippet', id,
+        fields: 'items(status(embeddable,privacyStatus),contentDetails(contentRating/ytRating),snippet(liveBroadcastContent))' });
+      if (!j) return null;
+      const v = (j.items || [])[0];
+      if (!v) return { ok: false, why: 'That video is private or was removed from YouTube.' };
+      if ((v.status || {}).embeddable === false) return { ok: false, why: 'Its owner only allows it to play on YouTube itself, so it can\'t play here. Try another upload of the song.' };
+      if (((v.contentDetails || {}).contentRating || {}).ytRating === 'ytAgeRestricted') return { ok: false, why: 'It\'s age-restricted on YouTube, so it can\'t play here.' };
+      if ((v.snippet || {}).liveBroadcastContent === 'upcoming') return { ok: false, why: 'That premiere or live stream hasn\'t started yet.' };
+      return { ok: true };
+    },
     // the weekly global chart: [{ id, title }] (first `n` playable songs), or null if YouTube didn't answer
     async trending(n = 20) {
       const j = await ytdGetJson('playlistItems', { part: 'snippet', playlistId: TREND_LIST, maxResults: Math.min(50, n + 10),
