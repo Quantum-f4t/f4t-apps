@@ -6,7 +6,7 @@
 <!-- Free4Talk loads apps with referrerpolicy="no-referrer"; YouTube needs to know which site embeds it (Error 153 otherwise). -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>GEO Player</title>
-<link rel="stylesheet" href="./style.css?v=20261223l">
+<link rel="stylesheet" href="./style.css?v=20261223m">
 </head>
 <body>
 <main class="card">
@@ -35,7 +35,11 @@
     <div class="short-bg" id="shortBg" aria-hidden="true"></div>
     <div id="ytFrame"></div>
     <div class="sh-tag" id="shortTag" hidden></div>
-    <button type="button" class="copy-link" id="copyLink" title="Copy the YouTube link" hidden></button>
+    <!-- top-right of the video, shown on hover: Undo (host/DJ) and Copy link -->
+    <div class="vid-tools">
+      <button type="button" class="copy-link undo-btn" id="undoBtn" aria-label="Undo" hidden></button>
+      <button type="button" class="copy-link" id="copyLink" title="Copy the YouTube link" hidden></button>
+    </div>
     <!-- hover: who made it (click = copy the channel link) and how many views -->
     <div class="vid-info" id="vidInfo" hidden>
       <button type="button" class="vi-ch" id="vidInfoCh"><img id="vidInfoAv" alt="" referrerpolicy="no-referrer"><span id="vidInfoName"></span></button>
@@ -100,8 +104,7 @@
     <div class="brand-txt"><h1>GEO Player</h1><div class="brand-tag">Listen together.</div></div>
     <!-- Mode: Jam Session (open) or one of the host's playlists (listen only). The host switches; others see the label. -->
     <div class="mode" id="modeBox">
-      <button type="button" class="icon tv-btn undo-btn" id="undoBtn" aria-label="Undo" hidden></button>
-      <button type="button" class="icon tv-btn" id="tvBtn" title="TV mode: watch live TV together" aria-label="TV mode" hidden></button>
+      <button type="button" class="tv-btn" id="tvBtn" title="TV mode: watch live TV together" aria-label="TV mode" hidden></button>
       <button type="button" class="mode-btn" id="modeBtn"></button>
       <button type="button" class="icon mode-shuffle" id="shuffleBtn" hidden></button>
       <div class="mode-menu" id="modeMenu" hidden></div>
@@ -166,9 +169,9 @@
   <div class="set-menu" id="setMenu" role="dialog" aria-label="Host settings" hidden></div>
   <button type="button" class="set-btn" id="setBtn" title="Host settings" aria-label="Host settings"></button>
 </div>
-<script src="./free4talk.js?v=20261223l"></script>
-<script src="./ytdata.js?v=20261223l"></script>
-<script src="./main.js?v=20261223l"></script>
-<script src="./tv.js?v=20261223l"></script>
+<script src="./free4talk.js?v=20261223m"></script>
+<script src="./ytdata.js?v=20261223m"></script>
+<script src="./main.js?v=20261223m"></script>
+<script src="./tv.js?v=20261223m"></script>
 </body>
 </html>

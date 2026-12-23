@@ -563,7 +563,7 @@ function renderTvBits() {
 }
 
 // ---- TV on / off buttons (host): TV icon beside the Jam Session pill; "Exit TV" at the top of the channel list ----
-$('#tvBtn').innerHTML = ICONS.tv;
+$('#tvBtn').innerHTML = ICONS.tv + '<span>TV Mode</span>';
 $('#tvBtn').addEventListener('click', () => { if (isOwner()) act({ type: 'TV', on: true }); });
 $('#tvExit').innerHTML = ICONS.jam + '<span>Exit TV</span>';
 // ---- Hide sidebar (personal, wide windows): only the TV picture. H toggles it for good. While hidden, the mouse at

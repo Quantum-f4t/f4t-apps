@@ -1431,13 +1431,12 @@ function undoTitle(s) {
 }
 function renderUndo() {
   const b = $('#undoBtn'), u = undoList();
-  b.hidden = !iCanControl() || !!S.game.tv;
-  b.disabled = !u.length;
+  b.hidden = !iCanControl() || !!S.game.tv || !u.length;   // on the video, on hover, only when there's something to undo
   b.dataset.n = u.length || '';
   b.title = undoTitle(u[u.length - 1]) + (u.length ? ` (${u.length} step${u.length > 1 ? 's' : ''} left, Ctrl+Z)` : '');
 }
-$('#undoBtn').innerHTML = ICONS.undo;
-$('#undoBtn').addEventListener('click', () => { if (iCanControl() && undoList().length) act({ type: 'UNDO' }); });
+$('#undoBtn').innerHTML = ICONS.undo + '<span>Undo</span>';
+$('#undoBtn').addEventListener('click', e => { e.stopPropagation(); if (iCanControl() && undoList().length) act({ type: 'UNDO' }); });
 
 // ---- Last action: "Skipped to the next song · 12s ago · by [avatar] Bao" + a 4 s notice over the video ----
 function lastText(L) {
