@@ -211,7 +211,7 @@ $('#ccSizeBtn').addEventListener('click', () => {
   status('Subtitle size: ' + CAP_SIZES[capSize].toLowerCase());
 });
 $('#ccBtn').addEventListener('click', () => {
-  ccOn = !ccOn; store.set(CC_KEY, ccOn ? '1' : '0'); showCaptions(); ytCaptions(true);
+  ccOn = !ccOn; store.set(CC_KEY, ccOn ? '1' : '0'); ccNoteArm = ccOn; showCaptions(); ytCaptions(true);
   status(ccOn ? (S.game.tv ? 'Subtitles on (only for you), when the channel has them.' : 'Subtitles on (only for you), when the video has them.') : 'Subtitles off.');
 });
 function bindVideo(v) {

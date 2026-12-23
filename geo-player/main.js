@@ -720,7 +720,9 @@ const ccWanted = () => typeof ccOn !== 'undefined' && ccOn && !S.game.tv;
 // ccOpen: the frame is uncropped right now. Only after 4 s of playing: YouTube shows its title bar when a video
 // starts / resumes and while it's paused, and hides it by itself a few seconds into playback. Until then the frame
 // stays cropped (no branding) and a "Subtitles on" note sits where the subtitles will appear (#ccNote).
-let ccOpen = false, ytPlayingAt = 0;
+// The note only right after someone turns CC on (ccNoteArm, set by the CC button in tv.js), until their subtitles
+// first appear: not after pauses, skips or seeks (the subtitles just come back by themselves).
+let ccOpen = false, ytPlayingAt = 0, ccNoteArm = false;
 const CC_DELAY = 4000;
 let ytCcFor = '', ccTries = 0;
 function ytCaptions(force) {
@@ -2089,7 +2091,8 @@ setInterval(() => {
   if (st === YS.PLAYING) { if (!ytPlayingAt) ytPlayingAt = now; } else ytPlayingAt = 0;
   const wantCc = ccWanted() && !!item, open = wantCc && !!ytPlayingAt && now - ytPlayingAt > CC_DELAY;
   if (open !== ccOpen) { ccOpen = open; fitSig = ''; fitYt(); }
-  $('#ccNote').hidden = !(wantCc && st === YS.PLAYING && !open);
+  if (open || !wantCc) ccNoteArm = false;
+  $('#ccNote').hidden = !(ccNoteArm && wantCc && st === YS.PLAYING && !open);
   const narrow = $('#video').classList.contains('narrow');
   if (item && poster.dataset.id !== item.id + narrow) {
     poster.dataset.id = item.id + narrow;
