@@ -338,6 +338,15 @@ addEventListener('free4talk:ready', () => {
   if (!S.ready) myPlayer = isOwner();   // decided once, when the player opens
   S.ready = true;
   if (isOwner()) {
+    // Just refreshed (⚙ Refresh player): the room carries on exactly where it was, music playing if it was
+    const resume = myPlayer ? takeResume() : null;
+    if (resume) {
+      const r = resume.game, gone = (Date.now() - resume.at) / 1000;
+      Object.assign(S.game, r, { version: Math.max(Number(r.version) || 0, S.game.version) + 1 });
+      setTimeline((Number(r.pos) || 0) + (r.playing ? gone : 0));
+      jamStash = resume.jam || null; trendPl = resume.trend || null;
+      syncPlayer(true);
+    } else {
     // Host: bring back this browser's own playlist (the last one it hosted), paused where it was (no surprise sound)
     const saved = loadQueue();
     if (saved && !S.game.queue.length) {
@@ -349,6 +358,7 @@ addEventListener('free4talk:ready', () => {
     const lastPl = store.get(MODE_KEY);
     if (myPlayer && lastPl === TREND_LID) loadTrending({ play: false });
     else if (myPlayer && lastPl && plById(lastPl)) enterPlaylist(lastPl, { play: false });
+    }
     setDevice(S.me.id, MY_DEV);
     if (myPlayer && store.get(FAIR_KEY) === '1') S.game.fair = true;   // this host's Fair queue choice
     // the DJs this host picked earlier (today, or for good)
@@ -1318,6 +1328,7 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  refresh: stroke('M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'),
   fair: stroke('M16 3l4 4-4 4', 'M20 7H4', 'M8 21l-4-4 4-4', 'M4 17h16'),
   phone: stroke('M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z', 'M11 18.5h2'),
   laptop: stroke('M5 5.5h14a1 1 0 0 1 1 1V16H4V6.5a1 1 0 0 1 1-1z', 'M2 19h20'),
@@ -1999,6 +2010,52 @@ function settingRow(icon, label, on, tip, onClick) {
   return row;
 }
 const FAIR_KEY = 'geoPlayerF4T.fairQueue';
+// ---- Refresh player (host ⚙): reload GEO Player to get the newest version while the room carries on ----
+// The host's browser holds the room: before reloading it keeps the whole state for 2 minutes (sessionStorage), and
+// the reloaded player takes it back (takeResume), position moved on by the reload time. Free4Talk's guide says the
+// app sends READY once: if Free4Talk doesn't answer the reloaded player, a note asks to close and reopen GEO Player
+// (the kept state still applies then, so the music carries on).
+const RESUME_KEY = 'geoPlayerF4T.resume', REFRESHING_KEY = 'geoPlayerF4T.refreshing';
+const sess = {
+  get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} },
+  del: k => { try { sessionStorage.removeItem(k); } catch (e) {} },
+};
+function refreshPlayer() {
+  if (isOwner() && S.ready) {
+    if (plMode()) rememberPl();
+    sess.set(RESUME_KEY, JSON.stringify({ at: Date.now(), game: snapshot(), jam: jamStash, trend: trendPl }));
+  }
+  sess.set(REFRESHING_KEY, String(Date.now()));
+  const u = new URL(location.href);
+  u.searchParams.set('r', Date.now().toString(36));   // a new address = the newest files, not a cached copy
+  location.replace(u.toString());
+}
+function takeResume() {
+  const raw = sess.get(RESUME_KEY);
+  sess.del(RESUME_KEY);
+  try { const r = raw && JSON.parse(raw); return r && r.game && Array.isArray(r.game.queue) && Date.now() - r.at < 120000 ? r : null; }
+  catch (e) { return null; }
+}
+(() => {
+  const at = Number(sess.get(REFRESHING_KEY)) || 0;
+  sess.del(REFRESHING_KEY);
+  if (at && Date.now() - at < 30000) setTimeout(() => {
+    if (!S.ready) note('GEO Player is updated, but Free4Talk didn\'t reconnect it. Close and reopen GEO Player to finish: the music carries on where it was.', true);
+  }, 7000);
+})();
+// a one-click row in the settings menu (no switch)
+function actionRow(icon, label, tip, onClick) {
+  const row = document.createElement('button'); row.type = 'button'; row.className = 'set-row set-action';
+  const lab = document.createElement('span'); lab.className = 'set-lab';
+  const ic = document.createElement('span'); ic.className = 'set-ico'; ic.innerHTML = icon; lab.append(ic);
+  const b = document.createElement('b'); b.textContent = label; lab.append(b);
+  row.append(lab);
+  row.addEventListener('pointerenter', () => showTip(row, tip, null, ''));
+  row.addEventListener('pointerleave', hideBy);
+  row.addEventListener('click', () => { hideBy(); onClick(); });
+  return row;
+}
 function buildSettings() {
   const m = $('#setMenu'); m.textContent = '';
   const head = document.createElement('div'); head.className = 'set-head'; head.textContent = 'Host settings'; m.append(head);
@@ -2016,6 +2073,10 @@ function buildSettings() {
       store.set(DJ_KEEP_KEY, keepDjs() ? '0' : '1'); saveDjs(); buildSettings();
       status(keepDjs() ? 'Your DJs stay DJ until you remove them.' : 'Your DJs stay DJ until midnight.');
     }));
+  m.append(actionRow(ICONS.refresh, 'Refresh player',
+    'Reloads GEO Player with its newest version. The music carries on for everyone: the queue, the place in the song ' +
+    'and the DJs come back as they were. Your own sound needs one tap on the video again after it.',
+    () => { closeSettings(); status('Refreshing…'); refreshPlayer(); }));
 }
 const closeSettings = () => { $('#setMenu').hidden = true; $('#setBtn').classList.remove('open'); };
 $('#setBtn').innerHTML = ICONS.gear;

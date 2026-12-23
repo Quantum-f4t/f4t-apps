@@ -650,6 +650,7 @@ body.tv.is-playing .video:not(:hover) .tv-badge { opacity: .35; }
 .set-lab { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .set-ico { display: flex; color: var(--hi); }
 .set-ico svg { width: 17px; height: 17px; }
+.set-row.set-action { border-top: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 0 0 10px 10px; margin-top: 2px; }
 /* wide windows: Watching on top (avatars), the directory fills the rest of the left column */
 @media (min-width: 641px) {
   body.tv .people { grid-row: 1; max-height: 30vh; }
