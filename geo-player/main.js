@@ -653,10 +653,11 @@ let fitSig = '';
 function fitYt() {
   const box = $('#video'), f = $('#ytFrame');
   if (!f || f.tagName !== 'IFRAME') return;
-  const W = box.clientWidth, H = box.clientHeight, pad = H + 160, ar = arOf(curItem());
+  const W = box.clientWidth, H = box.clientHeight, ar = arOf(curItem());
+  const pad = ccWanted() ? 0 : H + 160;   // subtitles on: the whole frame shows (YouTube draws them at its bottom)
   // narrower than the box by more than a few %: a column of the picture's own shape in the middle
   const w = ar && H * ar < W * 0.97 ? Math.round(H * ar) : W, left = Math.round((W - w) / 2);
-  const sig = [W, H, w].join();
+  const sig = [W, H, w, pad].join();
   if (sig === fitSig) return;
   fitSig = sig;
   box.classList.toggle('narrow', w < W);
@@ -711,18 +712,34 @@ function syncPlayer(jumped = false) {
   }
 }
 
-// YouTube's own subtitles: always off. YouTube switches them on by itself (the viewer's YouTube setting, or the
-// video's default), our player hides its CC button, and the ~3x taller iframe (fitYt) made them huge.
-let ytCcFor = '';
+// YouTube's own subtitles, drawn by YouTube's player: the personal CC button (ccOn, shared with TV mode in tv.js).
+// Off = unloaded (YouTube may switch them on by itself: the viewer's YouTube setting or the video's default).
+// On = fitYt() stops cropping the frame (subtitles sit at the bottom of YouTube's frame, which the crop hides), and
+// we pick a track: this browser's language, else English, else the first one (the uploader's or automatic).
+const ccWanted = () => typeof ccOn !== 'undefined' && ccOn && !S.game.tv;
+let ytCcFor = '', ccTries = 0;
 function ytCaptions(force) {
   if (!ytReady || !yt.loadModule) return;
-  const on = false, item = curItem(), sig = (item ? item.k : '') + '|' + on;
+  const on = ccWanted(), item = curItem(), sig = (item ? item.k : '') + '|' + on;
   if (sig === ytCcFor && !force) return;
-  ytCcFor = sig;
+  ytCcFor = sig; ccTries = 0;
   try {
-    if (on) { yt.loadModule('captions'); yt.setOption('captions', 'fontSize', $('#ytFrame').clientWidth > 640 ? -1 : 0); }
+    if (on) { yt.loadModule('captions'); pickCcTrack(); }
     else { yt.unloadModule('captions'); yt.unloadModule('cc'); }
   } catch (e) {}
+  fitSig = ''; fitYt();
+}
+// the track list arrives a moment after the module loads: try a few times
+function pickCcTrack() {
+  if (!ccWanted() || !ytReady || !yt.getOption) return;
+  let list = [];
+  try { list = yt.getOption('captions', 'tracklist') || []; } catch (e) { list = []; }
+  if (!list.length) { if (++ccTries < 8) setTimeout(pickCcTrack, 700); return; }
+  const want = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  const code = t => String(t.languageCode || '').slice(0, 2).toLowerCase();
+  const pick = list.find(t => code(t) === want && !t.kind) || list.find(t => code(t) === want)
+    || list.find(t => code(t) === 'en' && !t.kind) || list.find(t => code(t) === 'en') || list[0];
+  try { yt.setOption('captions', 'track', { languageCode: pick.languageCode }); yt.setOption('captions', 'fontSize', 0); } catch (e) {}
 }
 // Clear the queue: a second click within 3 s confirms (no confirm() in Free4Talk's sandbox)
 let clearArmed = 0;
