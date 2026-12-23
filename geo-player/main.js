@@ -96,8 +96,12 @@ const djs = () => (Array.isArray(S.game.djs) ? S.game.djs : []);
 const plMode = () => S.game.mode === 'pl';
 // In TV mode a DJ is called a co-host (they pick the channel); back in the music player they're DJs again.
 const djWord = () => (S.game.tv ? 'co‑host' : 'DJ');
-const mayControl = id => (id === S.me.id && isOwner()) || (!plMode() && djs().includes(id));
-const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || (!plMode() && djs().includes(S.me.id)));
+// DJs control the Jam Session and Trending music; the host's own playlists stay host-only
+const trendOn = () => plMode() && !!S.game.pl && S.game.pl.lid === TREND_LID;
+const djTurn = () => !plMode() || trendOn();
+const mayControl = id => (id === S.me.id && isOwner()) || (djTurn() && djs().includes(id));
+const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || (djTurn() && djs().includes(S.me.id)));
+const iAmDj = () => S.ready && !isOwner() && !!ownerId() && !hostGone() && djs().includes(S.me.id);
 
 // Who did the last thing (shown under the title and as a short notice over the video): action -> code
 const ACT_LAST = { PLAY: 'play', PAUSE: 'pause', NEXT: 'next', PREV: 'prev', PLAY_KEY: 'pick', SEEK: 'seek', ADD: 'add',
@@ -416,6 +420,10 @@ addEventListener('free4talk:message', e => {
     if (data.type === 'SYNC_REQUEST') sendTo(from, { type: 'STATE', game: snapshot() });
     else if (data.type === 'DJ_PASSES') checkPasses(from, data.passes);
     else if (data.type === 'DEVICE') setDevice(from, data.d);
+    else if (data.type === 'TREND') {   // a DJ starts Trending music or picks its country
+      if (djs().includes(from) && !S.game.tv && (typeof data.rg !== 'string' || TREND_CHARTS.some(c => c[0] === data.rg)))
+        loadTrending({ play: trendOn() ? S.game.playing : true, region: typeof data.rg === 'string' ? data.rg : undefined, by: from });
+    }
     else if (data.type === 'STARTED') { if (S.game.hold != null && data.k === S.game.hold && data.n === S.game.holdN) { holdReady.add(from); holdTick(); } }
     else applyAction(data, from);
     return;
@@ -481,7 +489,7 @@ const plById = lid => (lid === TREND_LID ? trendPl : myPls.find(p => p.lid === l
 // the songs (#trendSel). Shared with the room as game.pl.rg.
 const TREND_RG_KEY = 'geoPlayerF4T.trendRegion';
 const trendChart = name => TREND_CHARTS.find(c => c[0] === name) || TREND_CHARTS[0];
-async function loadTrending({ play = true, region } = {}) {
+async function loadTrending({ play = true, region, by } = {}) {
   if (!isOwner()) return;
   const [rg, list] = trendChart(region !== undefined ? region : store.get(TREND_RG_KEY));
   store.set(TREND_RG_KEY, rg);
@@ -492,7 +500,7 @@ async function loadTrending({ play = true, region } = {}) {
   if (!songs || !songs.length) { status('Couldn\'t load trending music from YouTube. Try again in a moment.', true); renderTrendBar(); return; }
   trendPl = { lid: TREND_LID, name: 'Trending music', rg, tracks: songs.map(t => ({ id: t.id, title: t.title, v: {} })),
               shuffle: !!(trendPl && trendPl.shuffle), cur: null, pos: 0 };
-  enterPlaylist(TREND_LID, { resume: false, play });
+  enterPlaylist(TREND_LID, { resume: false, play, by });
   status(play ? `Trending music: the top 20 songs ${where} this week.` : '', false, 6000);
 }
 // the drop-down: the host picks; everyone else sees which chart is on
@@ -503,10 +511,14 @@ function renderTrendBar() {
   const sel = $('#trendSel'), rg = (g.pl && g.pl.rg) || 'Worldwide';
   if (!sel.options.length) for (const [n] of TREND_CHARTS) { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); }
   if (document.activeElement !== sel) sel.value = rg;
-  sel.disabled = !isOwner();
-  bar.title = isOwner() ? '' : 'The host picks the chart';
+  sel.disabled = !iCanControl();
+  bar.title = iCanControl() ? '' : 'The host and DJs pick the chart';
 }
-$('#trendSel').addEventListener('change', e => { if (isOwner()) loadTrending({ play: S.game.playing, region: e.target.value }); e.target.blur(); });
+$('#trendSel').addEventListener('change', e => {
+  if (isOwner()) loadTrending({ play: S.game.playing, region: e.target.value });
+  else if (iCanControl()) { sendTo(ownerId(), { type: 'TREND', rg: e.target.value }); status('Loading the chart…', false, 4000); }
+  e.target.blur();
+});
 let jamStash = null;       // the Jam Session (queue, place, suggestions) kept aside while a playlist plays
 function hostCommit(jumped = true) { S.game.version += 1; render(); syncPlayer(jumped); broadcastState(); saveQueue(); }
 function parsePlaylistLink(text) {
@@ -535,7 +547,7 @@ function rememberPl() {
   p.tracks.forEach(t => { const q = byId.get(t.id); if (q) { t.v = cleanVotes(q.v); if (q.title && !t.title) t.title = q.title; } });
   savePls();
 }
-function enterPlaylist(lid, { resume = true, play = true } = {}) {
+function enterPlaylist(lid, { resume = true, play = true, by } = {}) {
   const p = plById(lid), g = S.game;
   if (!p || !p.tracks.length || !isOwner()) return;
   status('');
@@ -548,7 +560,8 @@ function enterPlaylist(lid, { resume = true, play = true } = {}) {
   g.suggestions = []; g.undo = [];
   g.cur = start.k; setTimeline(startId ? Math.max(0, Number(p.pos) || 0) : 0); g.playing = play;
   store.set(MODE_KEY, p.lid);
-  setLast(S.me.id, 'pl', p.name);
+  setLast(by || S.me.id, 'pl', p.name);
+  if (play) startHold();
   hostCommit(true);
 }
 function enterJam() {
@@ -1438,6 +1451,12 @@ function buildMenu() {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'mm-item' + (on ? ' on' : '');
     b.innerHTML = html; b.addEventListener('click', onClick); m.append(b); return b;
   };
+  if (!isOwner()) {   // a DJ: Trending music only (the Jam Session and playlists are the host's)
+    item(trendOn(), `${ICONS.fire}<span class="mm-txt"><b>Trending music</b><small>This week's top 20 songs · worldwide or by country</small></span>`,
+         () => { closeMenu(); if (!trendOn()) { sendTo(ownerId(), { type: 'TREND' }); status('Loading trending music…', false, 4000); } });
+    const e = document.createElement('div'); e.className = 'mm-empty'; e.textContent = 'The host switches back to the Jam Session or a playlist.'; m.append(e);
+    return;
+  }
   item(!plMode(), `${ICONS.jam}<span class="mm-txt"><b>Jam Session</b><small>DJs add songs, everyone suggests</small></span>`,
        () => { closeMenu(); enterJam(); });
   item(plMode() && g.pl && g.pl.lid === TREND_LID, `${ICONS.fire}<span class="mm-txt"><b>Trending music</b><small>This week's top 20 songs · worldwide or by country</small></span>`,
@@ -1468,7 +1487,7 @@ function buildMenu() {
   ['#plLink', '#plName'].forEach(sel => $(sel).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }));
 }
 $('#modeBtn').addEventListener('click', () => {
-  if (!isOwner() || !S.ready) return;
+  if (!S.ready || S.game.tv || !(isOwner() || (iAmDj() && djTurn()))) return;
   if (!$('#modeMenu').hidden) { closeMenu(); return; }
   buildMenu(); $('#modeMenu').hidden = false; $('#modeBtn').classList.add('open');
 });
@@ -1476,18 +1495,20 @@ document.addEventListener('pointerdown', e => { if (!$('#modeMenu').hidden && !$
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modeMenu').hidden) closeMenu(); });
 function renderMode() {
   const pl = plMode(), host = isOwner() && S.ready, name = pl && S.game.pl ? S.game.pl.name : 'Jam Session';
+  const dj = iAmDj() && djTurn() && !S.game.tv, menu = host || dj;   // DJs: a menu with Trending music
   const b = $('#modeBtn');
-  b.innerHTML = (pl ? (S.game.pl && S.game.pl.lid === TREND_LID ? ICONS.fire : ICONS.list) : ICONS.jam) + '<span class="mode-name"></span>' + (host ? `<span class="mode-caret">${ICONS.caret}</span>` : '');
+  b.innerHTML = (pl ? (S.game.pl && S.game.pl.lid === TREND_LID ? ICONS.fire : ICONS.list) : ICONS.jam) + '<span class="mode-name"></span>' + (menu ? `<span class="mode-caret">${ICONS.caret}</span>` : '');
   b.querySelector('.mode-name').textContent = pl ? name : 'Jam Session';
-  b.classList.toggle('ro', !host); b.classList.toggle('pl', pl);
+  b.classList.toggle('ro', !menu); b.classList.toggle('pl', pl);
   $('#tvBtn').hidden = !host;   // TV mode switch (tv.js), host only
   renderUndo();
   b.title = host ? 'Switch between the Jam Session and your playlists'
+    : dj ? (trendOn() ? 'Trending music: you can pick and skip songs too' : 'Jam Session · as a DJ you can start Trending music')
     : pl ? 'The host is playing a playlist: just listen and like' : 'Jam Session: DJs add songs, everyone suggests';
   $('#shuffleBtn').hidden = !(pl && host);
   $('#shuffleBtn').classList.toggle('on', !!(pl && S.game.pl && S.game.pl.shuffle));
   $('#shuffleBtn').title = S.game.pl && S.game.pl.shuffle ? 'Shuffle is on (click for the playlist order)' : 'Shuffle';
-  if (!host) closeMenu();
+  if (!menu) closeMenu();
 }
 
 // Undo button (left of TV / Jam Session): host and DJs; greyed out with nothing to undo; the dot = steps left (1-3)
@@ -1850,7 +1871,10 @@ function render() {
     n.classList.remove('gone'); n.hidden = !nk;
     if (nk) plNoteTimer = setTimeout(() => { n.classList.add('gone'); plNoteTimer = setTimeout(() => { n.hidden = true; }, 600); }, 6000);
   }
-  if (pl) $('#plNote').textContent = isOwner()
+  if (pl) $('#plNote').textContent = trendOn()
+    ? (iCanControl() ? 'Trending music is on: the host and DJs pick songs and the country. Back to the Jam Session: host, at the top.'
+                     : 'Trending music is on: just listen and enjoy. Likes still count!')
+    : isOwner()
     ? 'Your playlist is on: only you change songs. Edit it on YouTube; switch back to the Jam Session at the top.'
     : 'The host is playing a playlist: just listen and enjoy. Likes still count!';
   $('#list').classList.toggle('pl', pl);
