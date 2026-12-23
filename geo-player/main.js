@@ -654,7 +654,7 @@ function fitYt() {
   const box = $('#video'), f = $('#ytFrame');
   if (!f || f.tagName !== 'IFRAME') return;
   const W = box.clientWidth, H = box.clientHeight, ar = arOf(curItem());
-  const pad = ccWanted() ? 0 : H + 160;   // subtitles on: the whole frame shows (YouTube draws them at its bottom)
+  const pad = ccOpen ? 0 : H + 160;   // subtitles showing: the whole frame (YouTube draws them at its bottom)
   // narrower than the box by more than a few %: a column of the picture's own shape in the middle
   const w = ar && H * ar < W * 0.97 ? Math.round(H * ar) : W, left = Math.round((W - w) / 2);
   const sig = [W, H, w, pad].join();
@@ -717,6 +717,11 @@ function syncPlayer(jumped = false) {
 // On = fitYt() stops cropping the frame (subtitles sit at the bottom of YouTube's frame, which the crop hides), and
 // we pick a track: this browser's language, else English, else the first one (the uploader's or automatic).
 const ccWanted = () => typeof ccOn !== 'undefined' && ccOn && !S.game.tv;
+// ccOpen: the frame is uncropped right now. Only after 4 s of playing: YouTube shows its title bar when a video
+// starts / resumes and while it's paused, and hides it by itself a few seconds into playback. Until then the frame
+// stays cropped (no branding) and a "Subtitles on" note sits where the subtitles will appear (#ccNote).
+let ccOpen = false, ytPlayingAt = 0;
+const CC_DELAY = 4000;
 let ytCcFor = '', ccTries = 0;
 function ytCaptions(force) {
   if (!ytReady || !yt.loadModule) return;
@@ -2080,6 +2085,11 @@ setInterval(() => {
     bufSince = now; bufGap = Math.min(bufGap * 2, 30000);
     cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
   }
+  // subtitles: open the frame only once YouTube's title bar has gone (see ccOpen)
+  if (st === YS.PLAYING) { if (!ytPlayingAt) ytPlayingAt = now; } else ytPlayingAt = 0;
+  const wantCc = ccWanted() && !!item, open = wantCc && !!ytPlayingAt && now - ytPlayingAt > CC_DELAY;
+  if (open !== ccOpen) { ccOpen = open; fitSig = ''; fitYt(); }
+  $('#ccNote').hidden = !(wantCc && st === YS.PLAYING && !open);
   const narrow = $('#video').classList.contains('narrow');
   if (item && poster.dataset.id !== item.id + narrow) {
     poster.dataset.id = item.id + narrow;

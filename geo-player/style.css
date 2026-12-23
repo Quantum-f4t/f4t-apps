@@ -925,3 +925,13 @@ body.compact .ch-btn svg { width: 14px; height: 14px; }
 /* not in big video (avatars only) nor in TV mode */
 body.tv .person .dev { display: none; }
 @media (min-width: 641px) { body.full .person .dev { display: none; } }
+
+/* "Subtitles on": at the bottom of the picture, where YouTube's subtitles will appear once its title bar has gone */
+.cc-note { position: absolute; left: 50%; bottom: 8%; z-index: 3; transform: translateX(-50%); display: flex; align-items: center; gap: 7px;
+           padding: 5px 12px 5px 6px; border-radius: 8px; background: rgba(8,8,10,.72); color: #f3f4f6; font-size: 13px; font-weight: 600;
+           pointer-events: none; white-space: nowrap; animation: ccNoteIn .25s ease-out; }
+.cc-note[hidden] { display: none; }
+.cc-note-ico { padding: 1px 5px; border-radius: 4px; background: var(--hi); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .04em; }
+@keyframes ccNoteIn { from { opacity: 0; transform: translate(-50%, 4px); } }
+body.full .cc-note { bottom: 76px; }      /* above the controls bar inside the big video */
+body.tv .cc-note { display: none; }
