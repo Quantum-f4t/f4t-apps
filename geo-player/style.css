@@ -916,3 +916,15 @@ body.compact .ch-btn svg { width: 14px; height: 14px; }
   .panel-queue { padding: 8px; }
   .q-tools { padding-bottom: 0; }
 }
+
+/* ---- Phone or computer: a small pale grey icon at the right of each name (like Discord) ---- */
+.person .dev { flex: none; display: flex; align-items: center; color: #6b7280; opacity: .75; }
+.person .dev:empty { display: none; }
+.person .dev svg { width: 13px; height: 13px; stroke-width: 1.8; }
+/* big video (avatars only): on the avatar's top-right corner, a dark disc behind it so it reads on any picture */
+@media (min-width: 641px) {
+  body.full .person { position: relative; }
+  body.full .person .dev { position: absolute; top: 1px; right: 0; width: 17px; height: 17px; justify-content: center; border-radius: 50%;
+                           background: var(--card); opacity: 1; pointer-events: none; }
+  body.full .person .dev svg { width: 11px; height: 11px; }
+}

@@ -36,6 +36,26 @@ const expected = () => (S.game.playing ? tl.pos + (performance.now() - tl.at) / 
 const curIndex = () => S.game.queue.findIndex(t => t.k === S.game.cur);
 const curItem = () => S.game.queue[curIndex()] || null;
 
+// ---- phone or computer (the small grey icon by each name, like Discord) ----------------------------------------
+// Each copy knows only its own device: it tells the host's copy ('DEVICE'), which shares them all as game.devs
+// { participantId: 'm' (phone / tablet) | 'd' (computer) }. Nothing else about the device is sent.
+const MY_DEV = (() => {
+  const n = navigator, ua = n.userAgent || '';
+  if (n.userAgentData && typeof n.userAgentData.mobile === 'boolean' && n.userAgentData.mobile) return 'm';
+  if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle/i.test(ua)) return 'm';
+  if (/Macintosh/.test(ua) && n.maxTouchPoints > 1) return 'm';   // iPad asking for the desktop site
+  return 'd';
+})();
+function setDevice(id, d) {
+  if (!isOwner() || !id || (d !== 'm' && d !== 'd')) return;
+  const g = S.game, here = new Set(everyone().map(p => p.id));
+  const devs = {};
+  Object.entries(g.devs && typeof g.devs === 'object' ? g.devs : {}).forEach(([k, v]) => { if (here.has(k)) devs[k] = v; });
+  if (g.devs && g.devs[id] === d && Object.keys(devs).length === Object.keys(g.devs).length) return;
+  devs[id] = d; g.devs = devs;
+  g.version += 1; broadcastState(); render();
+}
+
 // ---- sending ----------------------------------------------------------------
 function sendTo(ids, data, protocol = 'TCP') {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(id => id && id !== S.me.id);
@@ -313,13 +333,14 @@ addEventListener('free4talk:ready', () => {
     const lastPl = store.get(MODE_KEY);
     if (myPlayer && lastPl === TREND_LID) loadTrending({ play: false });
     else if (myPlayer && lastPl && plById(lastPl)) enterPlaylist(lastPl, { play: false });
+    setDevice(S.me.id, MY_DEV);
     // the DJs this host picked earlier (today, or for good)
     if (myPlayer && !djs().length) S.game.djs = loadDjs();
     broadcastState();
     // ask everyone here for DJ passes this browser gave earlier
-    if (myPlayer && others().length) sendTo(others(), { type: 'ASK_PASS' });
+    if (others().length) sendTo(others(), { type: 'ASK_PASS' });   // (also asks for their device: phone or computer)
   }
-  else if (ownerId()) { sendTo(ownerId(), { type: 'SYNC_REQUEST' }); sendPasses(); }
+  else if (ownerId()) { sendTo(ownerId(), { type: 'SYNC_REQUEST' }); sendPasses(); sendTo(ownerId(), { type: 'DEVICE', d: MY_DEV }); }
   render();
 });
 
@@ -329,10 +350,11 @@ addEventListener('free4talk:message', e => {
   if (isOwner()) {
     if (data.type === 'SYNC_REQUEST') sendTo(from, { type: 'STATE', game: snapshot() });
     else if (data.type === 'DJ_PASSES') checkPasses(from, data.passes);
+    else if (data.type === 'DEVICE') setDevice(from, data.d);
     else applyAction(data, from);
     return;
   }
-  if (data.type === 'ASK_PASS' && from === ownerId()) { sendPasses(); return; }
+  if (data.type === 'ASK_PASS' && from === ownerId()) { sendPasses(); sendTo(from, { type: 'DEVICE', d: MY_DEV }); return; }
   if (data.type === 'DJ_PASS' && from === ownerId() && /^[0-9a-f]{32}$/.test(data.pass)) {
     store.set(MY_PASS_KEY, JSON.stringify([...myPasses().filter(p => p !== data.pass), data.pass].slice(-20))); return;
   }
@@ -1244,6 +1266,8 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  phone: stroke('M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z', 'M11 18.5h2'),
+  laptop: stroke('M5 5.5h14a1 1 0 0 1 1 1V16H4V6.5a1 1 0 0 1 1-1z', 'M2 19h20'),
   fire: stroke('M12 22c4 0 7-2.7 7-7 0-4.5-3.5-7.5-5-10-.6 2.6-2 4.3-3.5 5C9.5 8 9 6.5 9 5c-2.5 2-4 5.4-4 9 0 4.3 3 8 7 8z', 'M12 22c-1.7 0-3-1.3-3-3.2 0-1.8 1.5-3 3-4.8 1.5 1.8 3 3 3 4.8 0 1.9-1.3 3.2-3 3.2z'),
   undo: stroke('M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'),
   tv: stroke('M4 7h16a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 7z', 'M8 3l4 4 4-4', 'M8 23h8'),
@@ -1868,7 +1892,8 @@ function renderPeople() {
       tip.append(f4t.createClientIframe('name', p.id, { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12.5px', fontWeight: '600', color: '#e8e9ed', whiteSpace: 'nowrap',
                                                         overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center', width: '100%' }));
       tip.firstChild.setAttribute('scrolling', 'no');
-      chip.append(av, nm, tip);
+      const dev = document.createElement('span'); dev.className = 'dev';
+      chip.append(av, nm, dev, tip);
       // Big video shows avatars only: the name appears in a bubble just above the avatar on hover
       chip.addEventListener('mouseenter', () => {
         if (!document.body.classList.contains('full')) return;
@@ -1889,7 +1914,10 @@ function renderPeople() {
     const tv = !!S.game.tv, what = tv ? 'the channel' : 'the music';
     chip.querySelector('.badge').textContent = isHost ? 'HOST' : isDj ? (tv ? 'CO-HOST' : 'DJ') : '';
     chip.classList.toggle('cohost', isDj && tv);
+    const d = S.game.devs && S.game.devs[id], dev = chip.querySelector('.dev');
+    if (dev.dataset.d !== (d || '')) { dev.dataset.d = d || ''; dev.innerHTML = d === 'm' ? ICONS.phone : d === 'd' ? ICONS.laptop : ''; }
     chip.title = (me ? 'You' : '') + (isHost ? (me ? ' · ' : '') + 'Host' : isDj ? (me ? ' · ' : '') + `${tv ? 'Co‑host' : 'DJ'}: can change ${what}` : '')
+      + (d ? ((me || isHost || isDj) ? ' · ' : '') + (d === 'm' ? 'On a phone' : 'On a computer') : '')
       + (editable && !me ? (isDj ? `\nClick to stop them changing ${what}` : `Click to let them change ${what} (${djWord()})`) : '');
   });
   $('#peopleCount').textContent = `${S.game.tv ? 'Watching' : 'Listening'} · ${people.length}`;
