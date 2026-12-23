@@ -18,11 +18,11 @@ const TOUR_TV = [
   { title: 'Welcome to TV Mode', text: 'Everyone here watches the same live channel. This short tour shows you around.' },
   { el: '#tvDir', title: 'Channels', text: 'Search or pick a category. ★ stars your favourites; the host\'s picks show for everyone. Under MyTV, paste a stream link to save your own channels.' },
   { el: '#video', title: 'The picture', text: 'Tap it for sound: volume is yours alone. Hide the sidebar with the arrow (or H) to make the picture bigger.' },
-  { el: '.panel-player', title: 'Volume & subtitles', text: 'Your own volume, and subtitles (CC) when the channel has them: change their look and size.' },
+  { el: '.panel-player', hover: true, title: 'Volume & subtitles', text: 'Your own volume, and subtitles (CC) when the channel has them: change their look and size.' },
   { el: '#tvExit', title: 'Back to the music', text: 'Exit TV brings everyone back to the music player (Escape does it too).' },
   { el: '#setBtn', title: 'Settings', text: 'Fair queue, keep your DJs for good, Refresh player, and this tour whenever you want it again.' },
 ];
-let tourSteps = [], tourAt = 0, tourBox = null;
+let tourSteps = [], tourAt = 0, tourBox = null, tourSideBack = false;
 const tourEl = s => {
   for (const sel of [s.el, s.alt]) {
     const e = sel && document.querySelector(sel);
@@ -32,6 +32,9 @@ const tourEl = s => {
 };
 function startTour() {
   if (tourBox) return;
+  // TV with the sidebar hidden: show it during the tour (channels, Exit TV), hide it again at the end
+  tourSideBack = document.body.classList.contains('tv') && sideOff;   // tv.js's switch (the saved choice stays)
+  if (tourSideBack) { sideOff = false; applySide(); dispatchEvent(new Event('resize')); }
   tourSteps = (document.body.classList.contains('tv') ? TOUR_TV : TOUR_MUSIC).filter(s => !s.el || tourEl(s));
   tourAt = 0;
   tourBox = document.createElement('div'); tourBox.className = 'tour';
@@ -43,6 +46,8 @@ function endTour() {
   if (!tourBox) return;
   tourBox.remove(); tourBox = null;
   document.body.classList.remove('tour-hover');
+  if (tourSideBack) { sideOff = true; applySide(); dispatchEvent(new Event('resize')); }
+  tourSideBack = false;
 }
 function tourShow() {
   const s = tourSteps[tourAt]; if (!s) return endTour();
