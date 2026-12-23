@@ -7,7 +7,45 @@
 const YTD_KEY = 'AIzaSyAp1E19MW9xnUNCo6JLJJOVfLnsBtXrnGw';
 const YTD_API = 'https://www.googleapis.com/youtube/v3/';
 // "Top 100 Music Videos Global", by YouTube Music Global Charts (YouTube's own chart, updated every week)
-const TREND_LIST = 'PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM';
+// Trending: YouTube Music Charts' weekly "Top 100 Songs" (charts.youtube.com/charts/TopSongs/...), one official playlist
+// per country from the channel "YouTube Music Global Charts" (UCrKZcyOJVWnJ60zM1XWllNw). First = Worldwide (default).
+const TREND_CHARTS = [['Worldwide', 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i'],
+  ['Argentina', 'PL4fGSI1pDJn4Kd7YEG9LbUqvt64PLs9Fo'], ['Australia', 'PL4fGSI1pDJn7xvYy-bP6UFeG5tITQgScd'],
+  ['Austria', 'PL4fGSI1pDJn6fFTVP30alDfSDAkEtHaNr'], ['Belgium', 'PL4fGSI1pDJn64Up8Ds5BXizLBFZ922jHj'],
+  ['Bolivia', 'PL4fGSI1pDJn5Vi4RJX33LnETbjMhmPc9V'], ['Brazil', 'PL4fGSI1pDJn7rGBE8kEC0CqTa1nMh9AKB'],
+  ['Canada', 'PL4fGSI1pDJn57Q7WbODbmXjyjgXi0BTyD'], ['Chile', 'PL4fGSI1pDJn777t00zYu_BKjXHUdhkXH9'],
+  ['Colombia', 'PL4fGSI1pDJn6CW97F1vSZOkoU7k7VsYk9'], ['Costa Rica', 'PL4fGSI1pDJn6U9fUfBkfy3uyXE7Rtvo4b'],
+  ['Czechia', 'PL4fGSI1pDJn5wV1AgglmIN_8okwTkz9WT'], ['Denmark', 'PL4fGSI1pDJn51jFsgXEIR7WdKBychJiMU'],
+  ['Dominican Republic', 'PL4fGSI1pDJn4C36SQoHh9fII-EXde2i3k'], ['Ecuador', 'PL4fGSI1pDJn7K4bdLZJ5GppzLDAihF58q'],
+  ['Egypt', 'PL4fGSI1pDJn510j-1L8bMgKTyeRwPrXWY'], ['El Salvador', 'PL4fGSI1pDJn6ALv-WRypOl0nGaLgtW6nC'],
+  ['Estonia', 'PL4fGSI1pDJn7uCBUO9GemJda1xfqmvV7_'], ['Finland', 'PL4fGSI1pDJn4T5TECl_90hfJsPUu1yi2y'],
+  ['France', 'PL4fGSI1pDJn7bK3y1Hx-qpHBqfr6cesNs'], ['Germany', 'PL4fGSI1pDJn6KpOXlp0MH8qA9tngXaUJ-'],
+  ['Guatemala', 'PL4fGSI1pDJn7NCQ_U0nwlhidgZ8E3uBQw'], ['Honduras', 'PL4fGSI1pDJn5ZVtAKP9-OKnn09CJ-Znpt'],
+  ['Hong Kong', 'PL4fGSI1pDJn4jXaIjA8PNyOkIBmMWjNF9'], ['Hungary', 'PL4fGSI1pDJn6K3QY1nHyhOGQqNCBGbMKi'],
+  ['Iceland', 'PL4fGSI1pDJn6pwJw_mb31TUqc9C_gpskG'], ['India', 'PL4fGSI1pDJn4pTWyM3t61lOyZ6_4jcNOw'],
+  ['Indonesia', 'PL4fGSI1pDJn5ObxTlEPlkkornHXUiKX1z'], ['Ireland', 'PL4fGSI1pDJn5S_UFt83P-RlBC4CR3JYuo'],
+  ['Israel', 'PL4fGSI1pDJn4ECcNLNscMAPND-Degbd5N'], ['Italy', 'PL4fGSI1pDJn5JiDypHxveEplQrd7XQMlX'],
+  ['Japan', 'PL4fGSI1pDJn4-UIb6RKHdxam-oAUULIGB'], ['Kenya', 'PL4fGSI1pDJn7z-3xqv1Ujjobcy2pjpZAA'],
+  ['Luxembourg', 'PL4fGSI1pDJn4ie_xg2ndQYSEeZrFYvkQf'], ['Malaysia', 'PL4fGSI1pDJn75jVGfyUmvCNB21v_Z4-b-'],
+  ['Mexico', 'PL4fGSI1pDJn6fko1AmNa_pdGPZr5ROFvd'], ['Netherlands', 'PL4fGSI1pDJn7CXu1B1U0lYQ0qfPB9TVfa'],
+  ['New Zealand', 'PL4fGSI1pDJn6SZ8psSiS6j-QgUACJK4gC'], ['Nicaragua', 'PL4fGSI1pDJn7eCAxG3AuCuottnW_D5C5w'],
+  ['Nigeria', 'PL4fGSI1pDJn6Au0oeuQPsd1iFyiU8Br9I'], ['Norway', 'PL4fGSI1pDJn7ywehQhyuuPWo3ayrdSOHn'],
+  ['Panama', 'PL4fGSI1pDJn4G4B-V4UTrxD7l5mE9cPS-'], ['Paraguay', 'PL4fGSI1pDJn5G0B8V2PSgs7O9EA4gF5m_'],
+  ['Peru', 'PL4fGSI1pDJn4k5jOJjYpq8pluME-gNAnh'], ['Philippines', 'PL4fGSI1pDJn4TGgtEDLeFOonvba_jrsdc'],
+  ['Poland', 'PL4fGSI1pDJn68fmsRw9f6g-NzU5UA45v1'], ['Portugal', 'PL4fGSI1pDJn7H0X0bZN4C-I6YeldOvPku'],
+  ['Romania', 'PL4fGSI1pDJn5G2T6hrqwSS7ajUA7y4S5l'], ['Russia', 'PL4fGSI1pDJn5C8dBiYt0BTREyCHbZ47qc'],
+  ['Saudi Arabia', 'PL4fGSI1pDJn7xNK-XdqvCsqa7I8Nx3IyW'], ['Serbia', 'PL4fGSI1pDJn79dpGvfySMY9w43BluD4lI'],
+  ['Singapore', 'PL4fGSI1pDJn4o2QztY4I1iUtmlVWVp8Ta'], ['South Africa', 'PL4fGSI1pDJn7xvqMZR_9OgljLcMQpuKXN'],
+  ['South Korea', 'PL4fGSI1pDJn6jXS_Tv_N9B8Z0HTRVJE0m'], ['Spain', 'PL4fGSI1pDJn6sMPCoD7PdSlEgyUylgxuT'],
+  ['Sweden', 'PL4fGSI1pDJn7S_JFSuBHol2RH9WphaqzS'], ['Switzerland', 'PL4fGSI1pDJn6Nhmcqn4xr769wwoMmS3DI'],
+  ['Taiwan', 'PL4fGSI1pDJn68Qgd3kW_hKrqMhxAHz62W'], ['Tanzania', 'PL4fGSI1pDJn4CI0qH2JZYs2qGXo1itpCG'],
+  ['Thailand', 'PL4fGSI1pDJn5gHpWhR17s41BbppFJFf08'], ['Turkey', 'PL4fGSI1pDJn5tdVDtIAZArERm_vv4uFCR'],
+  ['Uganda', 'PL4fGSI1pDJn56127QXqxGADbedOpL5z5R'], ['Ukraine', 'PL4fGSI1pDJn4E_HoW5HB-w5vFPkYfo3dB'],
+  ['United Arab Emirates', 'PL4fGSI1pDJn71VxNxT-PpECxHCVv8T-oX'],
+  ['United Kingdom', 'PL4fGSI1pDJn6_f5P3MnzXg9l3GDfnSlXa'], ['United States', 'PL4fGSI1pDJn6O1LS0XSdF3RyO0Rq_LDeI'],
+  ['Uruguay', 'PL4fGSI1pDJn5caN5mlO8NWCPSyuHkQANg'], ['Vietnam', 'PL4fGSI1pDJn4bRKr6tjRWaGlqRg_zY_is'],
+  ['Zimbabwe', 'PL4fGSI1pDJn7PWidyUayXX6-josrejRMG']];
+
 const YTD_CACHE = 'geoPlayerF4T.vinfo', YTD_CH_CACHE = 'geoPlayerF4T.chinfo';
 const YTD_FRESH = 24 * 3600e3;   // view counts older than a day are asked again
 
@@ -115,8 +153,8 @@ const YTD = (() => {
       return { ok: true };
     },
     // the weekly global chart: [{ id, title }] (first `n` playable songs), or null if YouTube didn't answer
-    async trending(n = 20) {
-      const j = await ytdGetJson('playlistItems', { part: 'snippet', playlistId: TREND_LIST, maxResults: Math.min(50, n + 10),
+    async trending(n = 20, list = TREND_CHARTS[0][1]) {
+      const j = await ytdGetJson('playlistItems', { part: 'snippet', playlistId: list, maxResults: Math.min(50, n + 10),
         fields: 'items(snippet(title,resourceId/videoId))' });
       if (!j) return null;
       const out = [];

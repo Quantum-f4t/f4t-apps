@@ -32,7 +32,8 @@ const everyone = () => {
 const others = () => everyone().map(p => p.id).filter(id => id !== S.me.id);
 const hostGone = () => S.ready && !isOwner() && !ownerId();
 
-const expected = () => (S.game.playing ? tl.pos + (performance.now() - tl.at) / 1000 : tl.pos);
+// game.hold = a song's key while the room waits for it to start (see START HOLD): the clock stays where it is
+const expected = () => (S.game.playing && S.game.hold == null ? tl.pos + (performance.now() - tl.at) / 1000 : tl.pos);
 const curIndex = () => S.game.queue.findIndex(t => t.k === S.game.cur);
 const curItem = () => S.game.queue[curIndex()] || null;
 
@@ -175,6 +176,7 @@ function applyAction(a, fromId) {
   const g = S.game;
   if (CONTROL.has(a.type) && !mayControl(fromId)) return;   // the owner checks every request
   const undoStep = makeUndo(a);
+  const was = { k: g.cur, playing: g.playing, pos: expected() };   // (for the start hold)
   const target = a.k !== undefined ? (g.queue.find(t => t.k === a.k) || suggs().find(t => t.k === a.k)) : null;   // (before it changes)
   switch (a.type) {
     case 'SUGGEST': {                        // anyone: ONE waiting per person at a time, no duplicates
@@ -302,11 +304,47 @@ function applyAction(a, fromId) {
             (a.type === 'SEEK' || a.type === 'PLAY_KEY') && typeof a.ch === 'string' ? a.ch : '');
   }
   if (undoStep) pushUndo(undoStep);
+  // a song starts from its beginning (new song, or play from 0:00): hold the clock until the players have started
+  const startNow = g.playing && g.cur !== null && expected() < 0.5 && a.type !== 'SEEK'
+    && (g.cur !== was.k || !was.playing || was.pos > 1.5);
+  if (startNow) startHold();
+  else if (g.hold != null && (g.cur !== g.hold || !g.playing || a.type === 'SEEK' || a.type === 'UNDO')) { setTimeline(expected()); g.hold = null; }
   g.version += 1;
   render();
   syncPlayer(a.type === 'SEEK' || a.type === 'UNDO');
   broadcastState();
   saveQueue();
+}
+
+// ---- START HOLD: no more "the song starts 5 s in" ----
+// When a song starts, every copy loads it at its own speed; the room's clock used to run from the click, so a slow
+// player started late and jumped in at 0:05. Now the owner holds the clock at 0:00 (game.hold = the song's key)
+// while the players load and start; each copy says STARTED when its YouTube plays it. When everyone here has
+// started, or after 6 s at most, the clock runs from where the owner's own player is (so a copy that is a moment
+// ahead stays within the 2 s drift allowance). Players are never paused for it: only the clock waits.
+const HOLD_MAX = 6000;
+let holdAt = 0, holdReady = new Set(), startedSent = null;
+function startHold() {
+  S.game.hold = S.game.cur; S.game.holdN = (S.game.holdN || 0) + 1;   // holdN: the same song can be restarted again
+  holdAt = performance.now(); holdReady = new Set();
+}
+function holdTick() {
+  const g = S.game;
+  if (!isOwner() || g.hold == null) return;
+  const item = curItem();
+  const all = everyone().every(p => holdReady.has(p.id));
+  if (!item || item.k !== g.hold || !g.playing || all || performance.now() - holdAt > HOLD_MAX) {
+    const mine = item && loadedId === item.id && ytState() === YS.PLAYING ? yt.getCurrentTime() : tl.pos;
+    g.hold = null; setTimeline(Math.max(0, Math.min(mine, 8)));
+    g.version += 1; render(); broadcastState(); saveQueue();
+  }
+}
+function heldStarted(k) {   // this copy's YouTube is playing the held song from its start
+  const n = S.game.holdN || 0, tag = k + ':' + n;
+  if (startedSent === tag) return;
+  startedSent = tag;
+  if (isOwner()) { holdReady.add(S.me.id); holdTick(); }
+  else if (ownerId()) sendTo(ownerId(), { type: 'STARTED', k, n });
 }
 
 function act(action) {
@@ -378,6 +416,7 @@ addEventListener('free4talk:message', e => {
     if (data.type === 'SYNC_REQUEST') sendTo(from, { type: 'STATE', game: snapshot() });
     else if (data.type === 'DJ_PASSES') checkPasses(from, data.passes);
     else if (data.type === 'DEVICE') setDevice(from, data.d);
+    else if (data.type === 'STARTED') { if (S.game.hold != null && data.k === S.game.hold && data.n === S.game.holdN) { holdReady.add(from); holdTick(); } }
     else applyAction(data, from);
     return;
   }
@@ -438,16 +477,36 @@ const savePls = () => { try { localStorage.setItem(PL_KEY, JSON.stringify(myPls)
 const TREND_LID = 'trend';
 let trendPl = null;
 const plById = lid => (lid === TREND_LID ? trendPl : myPls.find(p => p.lid === lid));
-async function loadTrending({ play = true } = {}) {
+// The chart: Worldwide (default) or one country, the host's choice (kept in this browser), from the drop-down above
+// the songs (#trendSel). Shared with the room as game.pl.rg.
+const TREND_RG_KEY = 'geoPlayerF4T.trendRegion';
+const trendChart = name => TREND_CHARTS.find(c => c[0] === name) || TREND_CHARTS[0];
+async function loadTrending({ play = true, region } = {}) {
   if (!isOwner()) return;
-  status('Loading trending music…');
-  const songs = await YTD.trending(20);
-  if (!songs || !songs.length) { status('Couldn\'t load trending music from YouTube. Try again in a moment.', true); return; }
-  trendPl = { lid: TREND_LID, name: 'Trending music', tracks: songs.map(t => ({ id: t.id, title: t.title, v: {} })),
+  const [rg, list] = trendChart(region !== undefined ? region : store.get(TREND_RG_KEY));
+  store.set(TREND_RG_KEY, rg);
+  const where = rg === 'Worldwide' ? 'worldwide' : 'in ' + rg;
+  status(`Loading the top songs ${where}…`);
+  const songs = await YTD.trending(20, list);
+  if (!isOwner()) return;
+  if (!songs || !songs.length) { status('Couldn\'t load trending music from YouTube. Try again in a moment.', true); renderTrendBar(); return; }
+  trendPl = { lid: TREND_LID, name: 'Trending music', rg, tracks: songs.map(t => ({ id: t.id, title: t.title, v: {} })),
               shuffle: !!(trendPl && trendPl.shuffle), cur: null, pos: 0 };
   enterPlaylist(TREND_LID, { resume: false, play });
-  status(play ? 'Trending music: the top 20 music videos worldwide this week.' : '', false, 6000);
+  status(play ? `Trending music: the top 20 songs ${where} this week.` : '', false, 6000);
 }
+// the drop-down: the host picks; everyone else sees which chart is on
+function renderTrendBar() {
+  const g = S.game, on = plMode() && g.pl && g.pl.lid === TREND_LID, bar = $('#trendBar');
+  bar.hidden = !on || !!g.tv;
+  if (!on) return;
+  const sel = $('#trendSel'), rg = (g.pl && g.pl.rg) || 'Worldwide';
+  if (!sel.options.length) for (const [n] of TREND_CHARTS) { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); }
+  if (document.activeElement !== sel) sel.value = rg;
+  sel.disabled = !isOwner();
+  bar.title = isOwner() ? '' : 'The host picks the chart';
+}
+$('#trendSel').addEventListener('change', e => { if (isOwner()) loadTrending({ play: S.game.playing, region: e.target.value }); e.target.blur(); });
 let jamStash = null;       // the Jam Session (queue, place, suggestions) kept aside while a playlist plays
 function hostCommit(jumped = true) { S.game.version += 1; render(); syncPlayer(jumped); broadcastState(); saveQueue(); }
 function parsePlaylistLink(text) {
@@ -485,7 +544,7 @@ function enterPlaylist(lid, { resume = true, play = true } = {}) {
   const startId = resume && p.cur && p.tracks.some(t => t.id === p.cur) ? p.cur : null;
   g.queue = plQueue(p, startId);
   const start = g.queue.find(t => t.id === startId) || g.queue[0];
-  g.mode = 'pl'; g.pl = { lid: p.lid, name: p.name, shuffle: !!p.shuffle };
+  g.mode = 'pl'; g.pl = { lid: p.lid, name: p.name, shuffle: !!p.shuffle, ...(p.rg ? { rg: p.rg } : {}) };
   g.suggestions = []; g.undo = [];
   g.cur = start.k; setTimeline(startId ? Math.max(0, Number(p.pos) || 0) : 0); g.playing = play;
   store.set(MODE_KEY, p.lid);
@@ -722,6 +781,11 @@ function syncPlayer(jumped = false) {
   if (playing) {
     if (jumped && (st === YS.PLAYING || st === YS.BUFFERING || st === YS.PAUSED)) {
       lastSeek = now; cmd(() => yt.seekTo(expected(), true));
+    } else if (st === YS.PLAYING && S.game.hold != null && S.game.hold === item.k) {
+      // the room waits for everyone to start this song: no catching up now (a song restarted while it was playing
+      // goes back to its start first)
+      if (yt.getCurrentTime() > 4) { if (now - lastSeek > 1500) { lastSeek = now; cmd(() => yt.seekTo(expected(), true)); } }
+      else heldStarted(item.k);
     } else if (st === YS.PLAYING) {
       const drift = Math.abs(yt.getCurrentTime() - expected());
       if (drift > 2 && now - lastSeek > driftGap) {
@@ -807,6 +871,7 @@ function onYtState(e) {
   if ((st === YS.PLAYING || st === YS.BUFFERING) && !S.game.playing && !hostGone() && !S.game.tv
       && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
   if (st === YS.PLAYING) {
+    if (item && S.game.hold != null && S.game.hold === item.k && yt.getCurrentTime() < 4) heldStarted(item.k);
     ytCaptions();
     if (isOwner() && item && !item.title && titleAsked !== item.k) {
       const t = (yt.getVideoData && yt.getVideoData().title) || '';
@@ -1375,7 +1440,7 @@ function buildMenu() {
   };
   item(!plMode(), `${ICONS.jam}<span class="mm-txt"><b>Jam Session</b><small>DJs add songs, everyone suggests</small></span>`,
        () => { closeMenu(); enterJam(); });
-  item(plMode() && g.pl && g.pl.lid === TREND_LID, `${ICONS.fire}<span class="mm-txt"><b>Trending music</b><small>Top 20 music videos worldwide · fresh each time</small></span>`,
+  item(plMode() && g.pl && g.pl.lid === TREND_LID, `${ICONS.fire}<span class="mm-txt"><b>Trending music</b><small>This week's top 20 songs · worldwide or by country</small></span>`,
        () => { closeMenu(); loadTrending(); });
   const head = document.createElement('div'); head.className = 'mm-head'; head.textContent = 'My playlists'; m.append(head);
   if (!myPls.length) { const e = document.createElement('div'); e.className = 'mm-empty'; e.textContent = 'No playlist yet: add one from YouTube below.'; m.append(e); }
@@ -1776,6 +1841,7 @@ function render() {
   if (typeof renderTv === 'function') renderTv();   // TV mode (tv.js)
   // Playlist mode: no link box, no suggestions; a note says why
   $('#addBar').hidden = pl;
+  renderTrendBar();
   // the note shows for 6 s when a playlist starts, then fades away
   const nk = pl && g.pl ? g.pl.lid : '';
   if (nk !== plNoteKey) {
@@ -2200,6 +2266,7 @@ $('#peopleRow').addEventListener('click', e => {
 setInterval(() => {
   if (S.game.last && $('#lastAgo')) $('#lastAgo').textContent = '· ' + agoText(S.game.last.at);
   syncPlayer();
+  holdTick();
   infoTick();
   markChapters();
   const item = curItem(), d = duration();
