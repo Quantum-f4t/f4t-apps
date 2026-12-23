@@ -101,8 +101,9 @@ const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() ||
 // Who did the last thing (shown under the title and as a short notice over the video): action -> code
 const ACT_LAST = { PLAY: 'play', PAUSE: 'pause', NEXT: 'next', PREV: 'prev', PLAY_KEY: 'pick', SEEK: 'seek', ADD: 'add',
                    REMOVE: 'remove', CLEAR: 'clear', MOVE_NEXT: 'upnext', ACCEPT: 'accept', ENDED: 'ended' };
-function setLast(by, code, title = '', pos) {
-  S.game.last = { by: by || '', a: code, t: (title || '').slice(0, 80), at: Date.now(), ...(pos !== undefined ? { p: Math.round(pos) } : {}) };
+function setLast(by, code, title = '', pos, chapter) {
+  S.game.last = { by: by || '', a: code, t: (title || '').slice(0, 80), at: Date.now(), ...(pos !== undefined ? { p: Math.round(pos) } : {}),
+                  ...(chapter ? { c: String(chapter).slice(0, 90) } : {}) };
 }
 // Undo (host/DJ, up to 3 steps, kept by the owner in S.game.undo so everyone's button knows):
 //  { u: 't', k, pos }                     = the timeline before a jump / skip: back to that song and second
@@ -297,7 +298,8 @@ function applyAction(a, fromId) {
   }
   if (ACT_LAST[a.type]) {
     const song = ['REMOVE', 'MOVE_NEXT', 'ACCEPT'].includes(a.type) ? target : a.type === 'ADD' ? g.queue[g.queue.length - 1] : curItem();
-    setLast(a.type === 'ENDED' ? '' : fromId, ACT_LAST[a.type], song ? titleOf(song) : '', a.type === 'SEEK' ? Number(a.pos) || 0 : undefined);
+    setLast(a.type === 'ENDED' ? '' : fromId, ACT_LAST[a.type], song ? titleOf(song) : '', a.type === 'SEEK' ? Number(a.pos) || 0 : undefined,
+            (a.type === 'SEEK' || a.type === 'PLAY_KEY') && typeof a.ch === 'string' ? a.ch : '');
   }
   if (undoStep) pushUndo(undoStep);
   g.version += 1;
@@ -1206,10 +1208,11 @@ let chapK = null;   // the queue song whose chapters this person is looking at (
 function openChapters(k) { chapK = k; chapSig = ''; hideBy(); render(); }
 function closeChapters() { chapK = null; chapSig = ''; render(); }
 // click on a chapter (host / DJ): the playing song jumps there for everyone; another song starts there
-function playChapter(t, sec) {
+function playChapter(t, sec, title) {
   if (!t || !iCanControl()) return;
-  if (t.k === S.game.cur) act({ type: 'SEEK', pos: sec });
-  else act({ type: 'PLAY_KEY', k: t.k, pos: sec });
+  const ch = typeof title === 'string' ? title.slice(0, 90) : undefined;   // shown to everyone: "Skipped to chapter: …"
+  if (t.k === S.game.cur) act({ type: 'SEEK', pos: sec, ch });
+  else act({ type: 'PLAY_KEY', k: t.k, pos: sec, ch });
 }
 function chapRows(ul, t, chs, can) {
   ul.textContent = '';
@@ -1279,11 +1282,11 @@ function markChapters() {
 $('#chapUp').addEventListener('click', closeChapters);
 $('#chapList').addEventListener('click', e => {
   const li = e.target.closest('li'); if (!li) return;
-  playChapter(S.game.queue.find(x => x.k === chapK), Number(li.dataset.s));
+  playChapter(S.game.queue.find(x => x.k === chapK), Number(li.dataset.s), li.querySelector('.ch-name').textContent);
 });
 $('#bigChapList').addEventListener('click', e => {
   const li = e.target.closest('li'); if (!li) return;
-  playChapter(curItem(), Number(li.dataset.s));
+  playChapter(curItem(), Number(li.dataset.s), li.querySelector('.ch-name').textContent);
 });
 
 // ---- rendering --------------------------------------------------------------
@@ -1433,8 +1436,8 @@ function lastText(L) {
     case 'pause': return 'Paused';
     case 'next': return 'Skipped to the next song';
     case 'prev': return 'Went back';
-    case 'pick': return `Played ${q}`;
-    case 'seek': return `Jumped to ${fmt(L.p || 0)}`;
+    case 'pick': return L.c ? `Skipped to chapter: ${L.c} · in ${q}` : `Played ${q}`;
+    case 'seek': return L.c ? `Skipped to chapter: ${L.c}` : `Jumped to ${fmt(L.p || 0)}`;
     case 'add': return `Added ${q}`;
     case 'remove': return `Removed ${q}`;
     case 'clear': return 'Cleared the queue';

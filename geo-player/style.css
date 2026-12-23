@@ -935,3 +935,10 @@ body.tv .person .dev { display: none; }
 @keyframes ccNoteIn { from { opacity: 0; transform: translate(-50%, 4px); } }
 body.full .cc-note { bottom: 76px; }      /* above the controls bar inside the big video */
 body.tv .cc-note { display: none; }
+/* phones (people in a row of small chips): the device icon on the avatar's top-right corner, not under the name */
+@media (max-width: 640px) {
+  .person { position: relative; }
+  .person .dev { position: absolute; top: 4px; right: 12px; width: 17px; height: 17px; margin: 0; border-radius: 50%;
+                 background: var(--bg); color: #a3a9b5; }
+  .person .dev svg { width: 11px; height: 11px; }
+}
