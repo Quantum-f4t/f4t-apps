@@ -942,3 +942,5 @@ body.tv .cc-note { display: none; }
                  background: var(--bg); color: #a3a9b5; }
   .person .dev svg { width: 11px; height: 11px; }
 }
+/* TV: the bar only has the volume and the subtitle buttons; they sit on the right (TV-remote style) */
+body.tv .panel-player .left { margin-left: auto; }
