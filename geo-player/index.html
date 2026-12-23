@@ -6,7 +6,7 @@
 <!-- Free4Talk loads apps with referrerpolicy="no-referrer"; YouTube needs to know which site embeds it (Error 153 otherwise). -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>GEO Player</title>
-<link rel="stylesheet" href="./style.css?v=20261222s">
+<link rel="stylesheet" href="./style.css?v=20261223a">
 </head>
 <body>
 <main class="card">
@@ -36,6 +36,11 @@
     <div id="ytFrame"></div>
     <div class="sh-tag" id="shortTag" hidden></div>
     <button type="button" class="copy-link" id="copyLink" title="Copy the YouTube link" hidden></button>
+    <!-- hover: who made it (click = copy the channel link) and how many views -->
+    <div class="vid-info" id="vidInfo" hidden>
+      <button type="button" class="vi-ch" id="vidInfoCh"><img id="vidInfoAv" alt="" referrerpolicy="no-referrer"><span id="vidInfoName"></span></button>
+      <span class="vi-views" id="vidInfoViews"></span>
+    </div>
     <div class="yt-shield" id="ytShield" hidden></div>
     <div class="yt-poster" id="ytPoster" hidden><span id="posterPlay"></span></div>
     <div class="video-empty" id="videoEmpty"></div>
@@ -131,10 +136,23 @@
     <div class="q-tools"><button type="button" class="q-clear" id="clearBtn" hidden>Clear queue</button></div>
     <ul id="list"></ul>
     <div class="empty" id="emptyList">The queue is empty. Anyone here can add a song.</div>
+    <!-- a song's chapters (˅ on its queue row): title on top, ˄ back to the queue -->
+    <div class="chap-view" id="chapView" hidden>
+      <div class="chap-head"><span class="thumb"><img id="chapImg" alt=""></span>
+        <span class="chap-txt"><span class="chap-title" id="chapTitle"></span><span class="chap-count" id="chapCount"></span></span>
+        <button type="button" class="chap-up" id="chapUp" title="Back to the queue" aria-label="Back to the queue"></button></div>
+      <div class="chap-msg" id="chapMsg" hidden></div>
+      <ul class="chap-list" id="chapList"></ul>
+    </div>
   </div>
 
   <p class="note" id="note"></p>
   </div>
+  <!-- Big video view only: the playing song's chapters, then the next song -->
+  <section class="big-chaps" id="bigChaps" hidden>
+    <div class="up-next-head">Chapters <span class="big-chaps-n" id="bigChapsN"></span></div>
+    <ul class="chap-list" id="bigChapList"></ul>
+  </section>
   <!-- Big video view only: the next song, under the controls and listeners -->
   <section class="up-next" id="upNext" hidden>
     <div class="up-next-head">Playing next</div>
@@ -146,8 +164,9 @@
   <div class="set-menu" id="setMenu" role="dialog" aria-label="Host settings" hidden></div>
   <button type="button" class="set-btn" id="setBtn" title="Host settings" aria-label="Host settings"></button>
 </div>
-<script src="./free4talk.js?v=20261222s"></script>
-<script src="./main.js?v=20261222s"></script>
-<script src="./tv.js?v=20261222s"></script>
+<script src="./free4talk.js?v=20261223a"></script>
+<script src="./ytdata.js?v=20261223a"></script>
+<script src="./main.js?v=20261223a"></script>
+<script src="./tv.js?v=20261223a"></script>
 </body>
 </html>

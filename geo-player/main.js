@@ -207,6 +207,8 @@ function applyAction(a, fromId) {
       const i = g.queue.findIndex(t => t.k === a.k);
       if (i < 0) return;
       goTo(i); g.playing = true;
+      // from a chapter: start at that time
+      if (a.pos !== undefined && Number.isFinite(Number(a.pos)) && Number(a.pos) >= 0) setTimeline(Number(a.pos));
       break;
     }
     case 'PLAY': {
@@ -309,7 +311,8 @@ addEventListener('free4talk:ready', () => {
     }
     // the host left while a playlist was on: open it again (paused), with the Jam Session kept aside
     const lastPl = store.get(MODE_KEY);
-    if (myPlayer && lastPl && plById(lastPl)) enterPlaylist(lastPl, { play: false });
+    if (myPlayer && lastPl === TREND_LID) loadTrending({ play: false });
+    else if (myPlayer && lastPl && plById(lastPl)) enterPlaylist(lastPl, { play: false });
     // the DJs this host picked earlier (today, or for good)
     if (myPlayer && !djs().length) S.game.djs = loadDjs();
     broadcastState();
@@ -381,7 +384,21 @@ function loadPls() {
 }
 let myPls = loadPls();
 const savePls = () => { try { localStorage.setItem(PL_KEY, JSON.stringify(myPls)); } catch (e) { /* full or blocked */ } };
-const plById = lid => myPls.find(p => p.lid === lid);
+// Trending music: YouTube's weekly global chart (ytdata.js), top 20, played like a playlist but never saved:
+// fetched fresh every time the host opens it, so the host's own playlists and Jam Session stay as they were.
+const TREND_LID = 'trend';
+let trendPl = null;
+const plById = lid => (lid === TREND_LID ? trendPl : myPls.find(p => p.lid === lid));
+async function loadTrending({ play = true } = {}) {
+  if (!isOwner()) return;
+  status('Loading trending music…');
+  const songs = await YTD.trending(20);
+  if (!songs || !songs.length) { status('Couldn\'t load trending music from YouTube. Try again in a moment.', true); return; }
+  trendPl = { lid: TREND_LID, name: 'Trending music', tracks: songs.map(t => ({ id: t.id, title: t.title, v: {} })),
+              shuffle: !!(trendPl && trendPl.shuffle), cur: null, pos: 0 };
+  enterPlaylist(TREND_LID, { resume: false, play });
+  status(play ? 'Trending music: the top 20 music videos worldwide this week.' : '');
+}
 let jamStash = null;       // the Jam Session (queue, place, suggestions) kept aside while a playlist plays
 function hostCommit(jumped = true) { S.game.version += 1; render(); syncPlayer(jumped); broadcastState(); saveQueue(); }
 function parsePlaylistLink(text) {
@@ -1064,11 +1081,138 @@ $('#upNext').addEventListener('click', () => {
 });
 $('#list').addEventListener('click', e => {
   const li = e.target.closest('li');
-  if (!li || !iCanControl()) return;
+  if (!li) return;
   const k = Number(li.dataset.k);
+  if (e.target.closest('.ch-btn')) { openChapters(k); return; }   // everyone can look at the chapters
+  if (!iCanControl()) return;
   if (e.target.closest('.del')) act({ type: 'REMOVE', k });
   else if (e.target.closest('.pn')) act({ type: 'MOVE_NEXT', k });
   else if (k !== S.game.cur || !S.game.playing) act({ type: 'PLAY_KEY', k });
+});
+
+// ---- chapters, views, channel (ytdata.js) ------------------------------------------------------------------------
+// Only the host's browser asks YouTube: it marks queue songs that have chapters (t.c = how many) and shares the
+// playing song's details as game.info { id, c: [[sec, title]], vw, ci, cn, cu, av }. Others read game.info, and ask
+// YouTube themselves only to open the chapters of a song that isn't playing (rare: 1 unit).
+function packInfo(id) {
+  const v = YTD.stale(id);
+  if (!v || v.gone) return null;
+  const ch = v.ci ? YTD.channel(v.ci) : null;
+  return { id, c: v.c, vw: v.vw, ci: v.ci, cn: (ch && ch.n) || v.cn, cu: ch ? channelLink(v.ci, ch) : (v.ci ? channelLink(v.ci) : ''), av: (ch && ch.av) || '' };
+}
+let infoSig = '';
+function infoTick() {
+  const g = S.game;
+  if (!isOwner() || !S.ready || g.tv) return;
+  const it = curItem();
+  YTD.need([...(it ? [it.id] : []), ...g.queue.map(t => t.id).filter(id => !YTD.stale(id))]);
+  let changed = false;
+  g.queue.forEach(t => {
+    const v = YTD.stale(t.id);
+    if (!v) return;
+    const n = v.c.length;
+    if ((t.c || 0) !== n) { if (n) t.c = n; else delete t.c; changed = true; }
+  });
+  const info = it ? packInfo(it.id) : null, sig = JSON.stringify(info);
+  if (sig !== infoSig || (!!info !== !!g.info)) { infoSig = sig; if (info) g.info = info; else delete g.info; changed = true; }
+  if (changed) { g.version += 1; broadcastState(); render(); }
+}
+YTD.onUpdate = () => { infoTick(); render(); };
+// the chapters of a queue song: the shared info for the playing one, else this browser's own lookup
+function chaptersOf(t) {
+  if (!t) return null;
+  if (S.game.info && S.game.info.id === t.id) return S.game.info.c || [];
+  const v = YTD.stale(t.id);
+  if (v) return v.c;
+  YTD.need([t.id]);
+  return null;   // asking
+}
+const curChapter = (chs, pos) => { let i = -1; (chs || []).forEach((c, n) => { if (c[0] <= pos + 0.25) i = n; }); return i; };
+// position of the playing song, as shown on the timeline
+const playPos = () => { const st = ytState(); return st === YS.PLAYING || st === YS.PAUSED ? yt.getCurrentTime() : expected(); };
+
+let chapK = null;   // the queue song whose chapters this person is looking at (personal), null = the queue
+function openChapters(k) { chapK = k; chapSig = ''; hideBy(); render(); }
+function closeChapters() { chapK = null; chapSig = ''; render(); }
+// click on a chapter (host / DJ): the playing song jumps there for everyone; another song starts there
+function playChapter(t, sec) {
+  if (!t || !iCanControl()) return;
+  if (t.k === S.game.cur) act({ type: 'SEEK', pos: sec });
+  else act({ type: 'PLAY_KEY', k: t.k, pos: sec });
+}
+function chapRows(ul, t, chs, can) {
+  ul.textContent = '';
+  chs.forEach(([sec, title], n) => {
+    const li = document.createElement('li'); li.dataset.n = n; li.dataset.s = sec;
+    const tm = document.createElement('span'); tm.className = 'ch-time'; tm.textContent = fmt(sec);
+    const nm = document.createElement('span'); nm.className = 'ch-name'; nm.textContent = title;
+    li.append(tm, nm);
+    if (can) li.title = t.k === S.game.cur ? 'Jump here, for everyone' : 'Play this song from here, for everyone';
+    ul.append(li);
+  });
+  ul.classList.toggle('readonly', !can);
+}
+let chapSig = '', bigSig = '';
+function renderChapters(canAct) {
+  const g = S.game;
+  // queue column
+  let t = chapK !== null ? g.queue.find(x => x.k === chapK) : null;
+  if (chapK !== null && !t) chapK = null;
+  const view = $('#chapView');
+  document.querySelector('.panel-queue').classList.toggle('chap-open', !!t);
+  view.hidden = !t;
+  if (t) {
+    const chs = chaptersOf(t), sig = [t.k, t.id, titleOf(t), canAct, g.cur === t.k, chs ? chs.length : -1].join('|');
+    if (sig !== chapSig) {
+      chapSig = sig;
+      $('#chapTitle').textContent = titleOf(t);
+      const img = $('#chapImg'), src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`;
+      if (img.getAttribute('src') !== src) img.src = src;
+      $('#chapCount').textContent = chs && chs.length ? `${chs.length} chapters` : '';
+      const ul = $('#chapList');
+      if (!chs) { ul.textContent = ''; $('#chapMsg').textContent = 'Loading chapters…'; }
+      else { $('#chapMsg').textContent = chs.length ? '' : 'This video has no chapters.'; chapRows(ul, t, chs, canAct); }
+      $('#chapMsg').hidden = !$('#chapMsg').textContent;
+    }
+  }
+  // big video: the playing song's chapters, above "Playing next"
+  const it = curItem(), bc = it && !g.tv ? chaptersOf(it) : null, big = $('#bigChaps');
+  big.hidden = !(bc && bc.length);
+  if (bc && bc.length) {
+    const sig = [it.k, it.id, bc.length, canAct].join('|');
+    if (sig !== bigSig) { bigSig = sig; $('#bigChapsN').textContent = bc.length; chapRows($('#bigChapList'), it, bc, canAct); }
+  } else bigSig = '';
+  markChapters();
+}
+// highlight the chapter playing now (in both lists), and keep it in view in the big-video list
+let lastMark = '';
+function markChapters() {
+  const it = curItem();
+  const mark = (ul, t) => {
+    if (!ul || !t) return;
+    const lis = ul.children;
+    const i = t.k === S.game.cur ? curChapter([...lis].map(li => [Number(li.dataset.s)]), playPos()) : -1;
+    [...lis].forEach((li, n) => li.classList.toggle('on', n === i));
+    return i;
+  };
+  if (chapK !== null) mark($('#chapList'), S.game.queue.find(x => x.k === chapK));
+  if (!$('#bigChaps').hidden) {
+    const i = mark($('#bigChapList'), it), key = (it ? it.k : '') + ':' + i;
+    if (key !== lastMark) {
+      lastMark = key;
+      const li = $('#bigChapList').children[i], ul = $('#bigChapList');
+      if (li && (li.offsetTop < ul.scrollTop || li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight)) ul.scrollTop = li.offsetTop - 4;
+    }
+  }
+}
+$('#chapUp').addEventListener('click', closeChapters);
+$('#chapList').addEventListener('click', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  playChapter(S.game.queue.find(x => x.k === chapK), Number(li.dataset.s));
+});
+$('#bigChapList').addEventListener('click', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  playChapter(curItem(), Number(li.dataset.s));
 });
 
 // ---- rendering --------------------------------------------------------------
@@ -1100,6 +1244,7 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  fire: stroke('M12 22c4 0 7-2.7 7-7 0-4.5-3.5-7.5-5-10-.6 2.6-2 4.3-3.5 5C9.5 8 9 6.5 9 5c-2.5 2-4 5.4-4 9 0 4.3 3 8 7 8z', 'M12 22c-1.7 0-3-1.3-3-3.2 0-1.8 1.5-3 3-4.8 1.5 1.8 3 3 3 4.8 0 1.9-1.3 3.2-3 3.2z'),
   undo: stroke('M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'),
   tv: stroke('M4 7h16a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 7z', 'M8 3l4 4 4-4', 'M8 23h8'),
   dj: stroke('M3 18v-6a9 9 0 0 1 18 0v6', 'M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z', 'M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z'),
@@ -1140,6 +1285,8 @@ function buildMenu() {
   };
   item(!plMode(), `${ICONS.jam}<span class="mm-txt"><b>Jam Session</b><small>DJs add songs, everyone suggests</small></span>`,
        () => { closeMenu(); enterJam(); });
+  item(plMode() && g.pl && g.pl.lid === TREND_LID, `${ICONS.fire}<span class="mm-txt"><b>Trending music</b><small>Top 20 music videos worldwide · fresh each time</small></span>`,
+       () => { closeMenu(); loadTrending(); });
   const head = document.createElement('div'); head.className = 'mm-head'; head.textContent = 'My playlists'; m.append(head);
   if (!myPls.length) { const e = document.createElement('div'); e.className = 'mm-empty'; e.textContent = 'No playlist yet: add one from YouTube below.'; m.append(e); }
   myPls.forEach(p => {
@@ -1175,7 +1322,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modeM
 function renderMode() {
   const pl = plMode(), host = isOwner() && S.ready, name = pl && S.game.pl ? S.game.pl.name : 'Jam Session';
   const b = $('#modeBtn');
-  b.innerHTML = (pl ? ICONS.list : ICONS.jam) + '<span class="mode-name"></span>' + (host ? `<span class="mode-caret">${ICONS.caret}</span>` : '');
+  b.innerHTML = (pl ? (S.game.pl && S.game.pl.lid === TREND_LID ? ICONS.fire : ICONS.list) : ICONS.jam) + '<span class="mode-name"></span>' + (host ? `<span class="mode-caret">${ICONS.caret}</span>` : '');
   b.querySelector('.mode-name').textContent = pl ? name : 'Jam Session';
   b.classList.toggle('ro', !host); b.classList.toggle('pl', pl);
   $('#tvBtn').hidden = !host;   // TV mode switch (tv.js), host only
@@ -1386,6 +1533,37 @@ $('#copyLink').addEventListener('click', async e => {
   clearTimeout(copyTimer);
   copyTimer = setTimeout(() => { b.innerHTML = LINK_ICO + '<span>Copy link</span>'; b.classList.remove('done'); }, 1800);
 });
+// Hover on the video: channel avatar + name (click = copy the channel's link: Free4Talk's frame can't open tabs)
+// and the view count, from the playing song's shared info (game.info, see infoTick).
+$('#chapUp').innerHTML = ICONS.caret;
+let vidInfoSig = '', chTimer = 0;
+function renderVidInfo() {
+  const it = curItem(), inf = S.game.info, box = $('#vidInfo');
+  const ok = !!(it && inf && inf.id === it.id && !S.game.tv && (inf.cn || inf.vw));
+  box.hidden = !ok;
+  if (!ok) { vidInfoSig = ''; return; }
+  const sig = [inf.id, inf.cn, inf.av, inf.vw].join('|');
+  if (sig === vidInfoSig) return;
+  vidInfoSig = sig;
+  const av = $('#vidInfoAv');
+  if (inf.av && /^https:\/\//.test(inf.av)) { if (av.getAttribute('src') !== inf.av) av.src = inf.av; av.hidden = false; } else av.hidden = true;
+  $('#vidInfoName').textContent = inf.cn || '';
+  $('#vidInfoCh').hidden = !inf.cn;
+  $('#vidInfoCh').title = inf.cu ? 'Copy the channel link' : '';
+  $('#vidInfoViews').textContent = inf.vw ? fmtViews(inf.vw) : '';
+  $('#vidInfoViews').hidden = !inf.vw;
+}
+$('#vidInfoCh').addEventListener('click', async e => {
+  e.stopPropagation();
+  const inf = S.game.info; if (!inf || !inf.cu) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(inf.cu); ok = true; } catch (err) { ok = copyText(inf.cu); }
+  const b = $('#vidInfoCh');
+  if (ok) { b.classList.add('done'); $('#vidInfoName').textContent = 'Channel link copied'; }
+  else status('Copy this link: ' + inf.cu);
+  clearTimeout(chTimer);
+  chTimer = setTimeout(() => { b.classList.remove('done'); $('#vidInfoName').textContent = (S.game.info && S.game.info.cn) || ''; }, 1800);
+});
 // a small Shorts icon in the corner of a thumbnail
 function markShort(th, t) {
   th.classList.toggle('is-short', !!(t && t.sh));
@@ -1556,7 +1734,7 @@ function render() {
   note(hostGone() ? 'The host closed the app. Ask them to reopen it to keep listening together.' : '', true);
 
   // Queue: rebuild only when it changes
-  const lk = g.queue.map(t => t.k + ':' + t.title + (t.sh ? 's' : '')).join('|') + '#' + g.cur;
+  const lk = g.queue.map(t => t.k + ':' + t.title + (t.sh ? 's' : '') + (t.c ? 'c' + t.c : '')).join('|') + '#' + g.cur;
   if (lk !== listKey) {
     listKey = lk;
     const ul = $('#list');
@@ -1578,6 +1756,8 @@ function render() {
         li.append(pn);
       }
       li.append(del);
+      // chapters: a ˅ that stays visible (anyone can open them)
+      if (t.c) { const cb = document.createElement('button'); cb.className = 'ch-btn'; cb.title = `${t.c} chapters`; cb.setAttribute('aria-label', `Show the ${t.c} chapters`); cb.innerHTML = ICONS.caret; li.append(cb); }
       ul.append(li);
     });
     // Keep the playing song visible inside the list only (scrollIntoView would scroll the whole page too)
@@ -1616,6 +1796,8 @@ function render() {
   }
 
   renderPeople();
+  renderChapters(canAct);
+  renderVidInfo();
   renderLast();
 }
 
@@ -1777,6 +1959,8 @@ $('#peopleRow').addEventListener('click', e => {
 setInterval(() => {
   if (S.game.last && $('#lastAgo')) $('#lastAgo').textContent = '· ' + agoText(S.game.last.at);
   syncPlayer();
+  infoTick();
+  markChapters();
   const item = curItem(), d = duration();
   const st = ytState(), now = performance.now();
   if (!seeking) {
