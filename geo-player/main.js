@@ -434,7 +434,7 @@ async function loadTrending({ play = true } = {}) {
   trendPl = { lid: TREND_LID, name: 'Trending music', tracks: songs.map(t => ({ id: t.id, title: t.title, v: {} })),
               shuffle: !!(trendPl && trendPl.shuffle), cur: null, pos: 0 };
   enterPlaylist(TREND_LID, { resume: false, play });
-  status(play ? 'Trending music: the top 20 music videos worldwide this week.' : '');
+  status(play ? 'Trending music: the top 20 music videos worldwide this week.' : '', false, 6000);
 }
 let jamStash = null;       // the Jam Session (queue, place, suggestions) kept aside while a playlist plays
 function hostCommit(jumped = true) { S.game.version += 1; render(); syncPlayer(jumped); broadcastState(); saveQueue(); }
@@ -467,6 +467,7 @@ function rememberPl() {
 function enterPlaylist(lid, { resume = true, play = true } = {}) {
   const p = plById(lid), g = S.game;
   if (!p || !p.tracks.length || !isOwner()) return;
+  status('');
   if (!plMode()) jamStash = { queue: g.queue, cur: g.cur, seq: g.seq, pos: expected(), suggestions: suggs(), playing: g.playing };
   else rememberPl();
   const startId = resume && p.cur && p.tracks.some(t => t.id === p.cur) ? p.cur : null;
@@ -481,6 +482,7 @@ function enterPlaylist(lid, { resume = true, play = true } = {}) {
 }
 function enterJam() {
   if (!plMode() || !isOwner()) return;
+  status('');
   rememberPl();
   const g = S.game, j = jamStash || loadQueue() || { queue: [], cur: null, seq: 1, pos: 0 };
   g.mode = 'jam'; delete g.pl; g.undo = [];
@@ -606,7 +608,7 @@ async function addPlaylist(link, name) {
   savePls();
   closeMenu();
   enterPlaylist(lid, { resume: false });
-  status(`Playlist "${title}" is on: ${Math.min(ids.length, 200)} songs.`);
+  status(`Playlist "${title}" is on: ${Math.min(ids.length, 200)} songs.`, false, 6000);
   fillTitles(lid);
 }
 
@@ -1716,11 +1718,12 @@ const paintRange = (el, pct) => el.style.setProperty('--p', `${Math.max(0, Math.
 const titleOf = t => t.title || 'YouTube video';
 
 let statusTimer = null;
-function status(text, err = false) {
+// errors clear after 5 s; other messages stay, unless `ms` says how long (mode messages: 6 s)
+function status(text, err = false, ms = 0) {
   const el = $('#statusMsg');
   el.textContent = text; el.classList.toggle('err', err);
   clearTimeout(statusTimer);
-  if (text && err) statusTimer = setTimeout(() => { el.textContent = ''; }, 5000);
+  if (text && (err || ms)) statusTimer = setTimeout(() => { el.textContent = ''; }, ms || 5000);
 }
 function note(text, warn = false) { const el = $('#note'); el.textContent = text; el.classList.toggle('warn', warn); }
 
