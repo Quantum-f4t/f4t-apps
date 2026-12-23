@@ -670,12 +670,12 @@ body.tv .panel-player .right { display: flex !important; gap: 6px; }
 @media (max-width: 640px) { body.tv .panel-player .right { display: flex !important; } }
 
 /* TV switch beside the Jam Session pill (host only) */
-/* TV Mode: a reddish-purple pill beside the Jam Session pill (host only) */
+/* TV Mode: a purple gradient pill beside the Jam Session pill (host only); quiet, it's a side feature */
 .tv-btn { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: 999px; white-space: nowrap;
-          color: #fff; font-size: 12.5px; font-weight: 600; border: 1px solid rgba(255,255,255,.14);
-          background: linear-gradient(135deg, #c2185b, #8e24aa); box-shadow: 0 2px 10px rgba(194,24,91,.25); transition: filter .15s, box-shadow .15s; }
-.tv-btn svg { width: 16px; height: 16px; flex: none; }
-.tv-btn:hover { filter: brightness(1.12); box-shadow: 0 3px 14px rgba(194,24,91,.4); }
+          color: #f1e6f5; font-size: 12.5px; font-weight: 600; border: 1px solid rgba(255,255,255,.1);
+          background: linear-gradient(135deg, #4e3654, #8e24aa); transition: filter .15s; }
+.tv-btn svg { width: 16px; height: 16px; flex: none; color: inherit; }
+.tv-btn:hover { filter: brightness(1.15); }
 .tv-btn[hidden] { display: none; }
 /* "Exit TV" (host): top right of the channel list */
 .tv-exit { margin-left: auto; display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px;
@@ -684,6 +684,10 @@ body.tv .panel-player .right { display: flex !important; gap: 6px; }
 .tv-exit svg { width: 13px; height: 13px; color: var(--hi); }
 .tv-exit:hover { border-color: var(--hi-border); background: var(--hi-bg); }
 .tv-exit[hidden] { display: none; }
+/* Exit TV: same purple gradient as the TV Mode pill (the sidebar arrow keeps the plain look) */
+#tvExit { white-space: nowrap; flex: none; color: #f1e6f5; border-color: rgba(255,255,255,.1); background: linear-gradient(135deg, #4e3654, #8e24aa); transition: filter .15s; }
+#tvExit svg { color: inherit; }
+#tvExit:hover { filter: brightness(1.15); border-color: rgba(255,255,255,.1); background: linear-gradient(135deg, #4e3654, #8e24aa); }
 .tv-hint:empty { display: none; }
 /* never any TV overlay outside TV mode (the badge once stayed on the YouTube screen) */
 body:not(.tv) :is(.tv-badge, .tv-none, .tv-load, .tv-msg, .tv-sound, .tv-cap) { display: none !important; }
