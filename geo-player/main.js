@@ -472,7 +472,7 @@ function fetchPlaylistIds(lid) {
       box.remove(); resolve(ids || []);
     };
     pl = new YT.Player(el, {
-      width: 320, height: 180, host: 'https://www.youtube.com',
+      width: 320, height: 180, host: 'https://www.youtube-nocookie.com',
       playerVars: { listType: 'playlist', list: lid, autoplay: 0, controls: 0, mute: 1 },
       events: {
         onReady: () => {
@@ -562,12 +562,10 @@ let yt = null, ytReady = false, loadedId = null, lastCmd = 0, lastSeek = 0, notP
 let loadAt = 0, driftGap = 4000, bufGap = 6000;
 const YS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
-// www.youtube.com, NOT youtube-nocookie.com: on some networks YouTube refuses embeds from viewers it can't recognise
-// (error 150, likely a robot check), and nocookie never sends the viewer's YouTube login, so for them nothing played.
 window.onYouTubeIframeAPIReady = () => {
   yt = new YT.Player('ytFrame', {
     width: '100%', height: '100%',
-    host: 'https://www.youtube.com',
+    host: 'https://www.youtube-nocookie.com',
     playerVars: { playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3, disablekb: 1, fs: 0 },
     events: {
       onReady: () => { ytReady = true; fitSig = ''; fitYt(); applyVolume(); syncPlayer(); },
