@@ -288,7 +288,7 @@ function myTv() {
   catch (e) { return []; }
 }
 const saveMyTv = list => store.set(MYTV_KEY, JSON.stringify(list.slice(0, 50)));
-// ---- MyTV playlists: an M3U list (link or file) adds all its channels, shown only under MyTV (not in All).
+// ---- MyTV playlists: a pasted M3U list link adds all its channels, shown only under MyTV (not in All).
 // Saved in this browser: [{ n: list name, ch: [[name, logo, url]] }], max 5 lists, 1500 channels each.
 const MYTV_LISTS_KEY = 'geoPlayerF4T.myTvLists';
 function myLists() {
@@ -332,13 +332,6 @@ function importList(name, text) {
   buildCats(); buildList();
   status(`“${name}”: ${ch.length} channel${ch.length > 1 ? 's' : ''} added to your MyTV (this browser only).` + (lists.length > 5 ? ' Your oldest list was removed (5 at most).' : ''));
 }
-$('#tvFile').addEventListener('change', e => {
-  const f = e.target.files && e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  if (f.size > 5e6) { status('That file is too big (5 MB at most).', true); return; }
-  f.text().then(t => importList(f.name.replace(/\.(m3u8?|txt)$/i, '') || 'My list', t), () => status('That file couldn\'t be read.', true));
-});
 // a pasted link: is it a whole channel list? (needs the server to allow reading it from another site)
 async function fetchList(url) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
@@ -356,7 +349,7 @@ async function addMyTv() {
     $('#tvAddBtn').disabled = false;
     if (t) { let n = typedName; if (!n) { try { n = new URL(listUrl).hostname.replace(/^www\./, ''); } catch (e) { n = 'My list'; } } importList(n, t); return; }
     if (t === null && looksLikeList(listUrl)) {
-      status('That list couldn\'t be read from here (its server doesn\'t allow it). Download the .m3u file, then use “Import .m3u file” in MyTV.', true);
+      status('That list couldn\'t be read from here: its server doesn\'t allow other sites to read it.', true);
       return;
     }
   }
@@ -505,10 +498,10 @@ function renameMyTv(c, name) {
   if (f.has(c[0])) { f.delete(c[0]); f.add(name); store.set(FAV_KEY, JSON.stringify([...f].slice(0, 200))); publishFavs(); }
   buildList(); status(`Renamed to “${name}”.`);
 }
-// MyTV bar: your imported lists (name · count · ✕) and the file button
+// MyTV bar: your imported lists (name · count · ✕)
 function renderImport(lists) {
   const bar = $('#tvImport'), box = $('#tvLists');
-  bar.hidden = tvCat !== 'MyTV';
+  bar.hidden = tvCat !== 'MyTV' || !lists.length;   // only when you have imported lists
   if (bar.hidden) return;
   box.textContent = '';
   lists.forEach(l => {

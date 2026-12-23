@@ -6,7 +6,7 @@
 <!-- Free4Talk loads apps with referrerpolicy="no-referrer"; YouTube needs to know which site embeds it (Error 153 otherwise). -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>GEO Player</title>
-<link rel="stylesheet" href="./style.css?v=20261222q">
+<link rel="stylesheet" href="./style.css?v=20261222r">
 </head>
 <body>
 <main class="card">
@@ -25,8 +25,8 @@
     <div class="tv-add" id="tvAdd" hidden><input type="text" id="tvAddName" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Channel name"><button type="button" id="tvAddBtn">Add to MyTV</button></div>
     <!-- categories scroll sideways: ‹ › show only when there is more that way -->
     <div class="tv-cats-wrap"><button type="button" class="tv-cats-arrow l" id="tvCatsL" aria-label="More categories (left)" hidden></button><div class="tv-cats" id="tvCats"></div><button type="button" class="tv-cats-arrow r" id="tvCatsR" aria-label="More categories (right)" hidden></button></div>
-    <!-- MyTV only: imported M3U playlists (each with ✕) + "Import .m3u file" -->
-    <div class="tv-import" id="tvImport" hidden><div class="tv-lists" id="tvLists"></div><label class="tv-import-btn" title="Add every channel of an M3U playlist file to MyTV (saved in this browser)">Import .m3u file<input type="file" id="tvFile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/x-mpegurl,application/vnd.apple.mpegurl,text/plain" hidden></label><span class="tv-import-hint">or paste an .m3u link above</span></div>
+    <!-- MyTV only: your imported M3U lists (each with ✕) -->
+    <div class="tv-import" id="tvImport" hidden><div class="tv-lists" id="tvLists"></div></div>
     <ul class="tv-list" id="tvList"></ul>
     <div class="tv-empty" id="tvEmpty" hidden></div>
   </section>
@@ -146,8 +146,8 @@
   <div class="set-menu" id="setMenu" role="dialog" aria-label="Host settings" hidden></div>
   <button type="button" class="set-btn" id="setBtn" title="Host settings" aria-label="Host settings"></button>
 </div>
-<script src="./free4talk.js?v=20261222q"></script>
-<script src="./main.js?v=20261222q"></script>
-<script src="./tv.js?v=20261222q"></script>
+<script src="./free4talk.js?v=20261222r"></script>
+<script src="./main.js?v=20261222r"></script>
+<script src="./tv.js?v=20261222r"></script>
 </body>
 </html>
