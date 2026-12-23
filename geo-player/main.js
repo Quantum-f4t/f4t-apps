@@ -1713,10 +1713,10 @@ function renderPeople() {
   $('#peopleCount').textContent = `${S.game.tv ? 'Watching' : 'Listening'} · ${people.length}`;
   $('#setBox').hidden = !editable;
   if (!editable) closeSettings();
-  $('#peopleHint').textContent = !S.ready ? '' : S.game.tv ? (isOwner() ? (people.length > 1 ? 'Click someone to make them co‑host' : '')
+  $('#peopleHint').textContent = !S.ready ? '' : S.game.tv ? (isOwner() ? (people.length > 1 ? 'Click avatar to make them co‑host' : '')
       : list.includes(S.me.id) ? 'You\'re a co‑host' : 'Host & co‑hosts pick the channel')
     : plMode() ? (isOwner() ? 'Playlist on: DJs are paused' : 'Playlist on: just listen')
-    : isOwner() ? (people.length > 1 ? 'Click someone to make them DJ' : '')
+    : isOwner() ? (people.length > 1 ? 'Click avatar to make them DJ' : '')
     : list.includes(S.me.id) ? 'You\'re a DJ' : 'Host & DJs change the music';
 }
 // ---- Host settings: ⚙ at the bottom left, only for the host ----

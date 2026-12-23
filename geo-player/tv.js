@@ -598,4 +598,13 @@ addEventListener('keydown', e => {
 });
 applySide();
 $('#tvExit').addEventListener('click', () => { if (isOwner()) act({ type: 'TV', on: false }); });
+// Escape = Exit TV (host only: TV is for the whole room). Capture phase, so an open menu, the search box or a rename
+// gets its own Escape first (checked before their handlers close them).
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !tvOn() || !isOwner() || !S.ready) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  if (!$('#setMenu').hidden || !$('#modeMenu').hidden || sidePeek) return;
+  act({ type: 'TV', on: false });
+}, true);
 showCaptions();
