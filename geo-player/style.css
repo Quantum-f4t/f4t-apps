@@ -978,3 +978,18 @@ body.tv .panel-player .left { margin-left: auto; }
 /* steps about hover-only parts show them while lit */
 body.tour-hover .copy-link:not([hidden]), body.tour-hover .vid-info:not([hidden]) { opacity: 1; transform: none; }
 body.full.tour-hover .panel-player { opacity: 1; transform: none; }
+
+/* Backup row: "Backup" + Export / Import buttons on the right (one line) */
+.set-row.set-bk { cursor: default; }
+.set-row.set-bk:hover { background: none; }
+.bk-btns { display: flex; gap: 6px; flex: none; }
+.bk-btn { height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text);
+          background: var(--panel-btn); border: 1px solid var(--border); cursor: pointer; }
+.bk-btn:hover { border-color: var(--hi-border); background: var(--hi-bg); }
+.bk-out { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 900; width: min(460px, calc(100vw - 24px));
+          display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--panel2, #1b1e27);
+          border: 1px solid var(--hi-border, rgba(139,147,255,.4)); box-shadow: 0 12px 40px rgba(0,0,0,.55); }
+.bk-out p { margin: 0; font-size: 13px; line-height: 1.4; color: #c5c9d2; }
+.bk-out textarea { height: 160px; resize: none; font: 11px/1.4 ui-monospace, Consolas, monospace; color: var(--text); background: var(--bg, #0f1117);
+                   border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.bk-out .bk-btn { align-self: flex-end; }

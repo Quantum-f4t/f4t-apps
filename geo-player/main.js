@@ -1328,6 +1328,7 @@ const ICONS = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h13M3 11h13M3 16h8"/><circle cx="16.5" cy="18" r="2.5" fill="currentColor" stroke="none"/><path d="M19 18V9.5l3-1"/></svg>',
   shuffle: stroke('M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'),
   caret: stroke('m6 9 6 6 6-6'),
+  backup: stroke('M12 3v12', 'm7 10 5 5 5-5', 'M5 21h14'),
   tour: stroke('M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3', 'M12 17h.01'),
   refresh: stroke('M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'),
   fair: stroke('M16 3l4 4-4 4', 'M20 7H4', 'M8 21l-4-4 4-4', 'M4 17h16'),
@@ -2044,6 +2045,84 @@ function takeResume() {
     if (!S.ready) note('GEO Player is updated, but Free4Talk didn\'t reconnect it. Close and reopen GEO Player to finish: the music carries on where it was.', true);
   }, 7000);
 })();
+// ---- Backup (⚙ Export / Import): everything GEO Player keeps in this browser, as one JSON file ----
+// Playlists, MyTV channels and lists, favourites, DJs and DJ passes, settings, volume... (the keys starting with
+// geoPlayerF4T.), so clearing browser data or changing computer loses nothing. Caches that refill by themselves
+// (video/channel info, the search server) are left out. Import writes the file's keys back (others stay as they
+// are) and reloads the player so it reads them; the room carries on (Refresh player).
+const BK_PREFIX = 'geoPlayerF4T.', BK_SKIP = ['vinfo', 'chinfo', 'searchHost'];
+function exportBackup() {
+  const data = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(BK_PREFIX) && !BK_SKIP.includes(k.slice(BK_PREFIX.length))) data[k] = localStorage.getItem(k);
+    }
+  } catch (e) {}
+  const text = JSON.stringify({ app: 'GEO Player', backup: 1, at: new Date().toISOString(), data }, null, 1);
+  const name = 'geo-player-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) {}
+  const n = Object.keys(data).length;
+  if (!n) { status('Nothing to back up yet.', false, 6000); return; }
+  if (window.top === window) { status(`Backup saved: ${name}`, false, 6000); return; }
+  // Inside Free4Talk the app's frame may not download files (no allow-downloads), and nothing tells us whether the
+  // download above went through: the backup is also copied, ready to paste into a text file.
+  const copied = copyText(text);
+  if (copied) status(`Backup copied. If no file was downloaded: open Notepad, paste, and save it as ${name}`, false, 15000);
+  else showBackupText(text, name);
+}
+// last resort: the backup in a box, already selected, to copy with Ctrl+C (or long-press on a phone)
+function showBackupText(text, name) {
+  const old = document.querySelector('.bk-out'); if (old) old.remove();
+  const box = document.createElement('div'); box.className = 'bk-out';
+  const p = document.createElement('p');
+  p.textContent = `Copy all of this (Ctrl+C), paste it into Notepad and save it as ${name}`;
+  const ta = document.createElement('textarea'); ta.readOnly = true; ta.value = text; ta.spellcheck = false;
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'bk-btn'; close.textContent = 'Close';
+  close.addEventListener('click', () => box.remove());
+  box.append(p, ta, close); document.body.append(box);
+  ta.focus(); ta.select();
+}
+function importBackup(file) {
+  if (!file) return;
+  if (file.size > 4e6) { status('Not imported: that file is too big to be a GEO Player backup.', true); return; }
+  file.text().then(text => {
+    let j = null; try { j = JSON.parse(text); } catch (e) {}
+    const data = j && j.app === 'GEO Player' && j.data && typeof j.data === 'object' ? j.data : null;
+    const keys = data ? Object.keys(data).filter(k => k.startsWith(BK_PREFIX) && typeof data[k] === 'string'
+      && !BK_SKIP.includes(k.slice(BK_PREFIX.length))) : [];
+    if (!keys.length) { status('Not imported: this isn\'t a GEO Player backup file.', true); return; }
+    try { for (const k of keys) localStorage.setItem(k, data[k]); }
+    catch (e) { status('Not imported: this browser refused to save it (storage full or blocked).', true); return; }
+    status('Backup imported. Reloading the player…');
+    setTimeout(refreshPlayer, 900);
+  }, () => status('Not imported: the file could not be read.', true));
+}
+function backupRow() {
+  const row = document.createElement('div'); row.className = 'set-row set-bk';
+  const lab = document.createElement('span'); lab.className = 'set-lab';
+  const ic = document.createElement('span'); ic.className = 'set-ico'; ic.innerHTML = ICONS.backup; lab.append(ic);
+  const b = document.createElement('b'); b.textContent = 'Backup'; lab.append(b);
+  const btns = document.createElement('span'); btns.className = 'bk-btns';
+  const ex = document.createElement('button'); ex.type = 'button'; ex.className = 'bk-btn'; ex.textContent = 'Export';
+  const im = document.createElement('button'); im.type = 'button'; im.className = 'bk-btn'; im.textContent = 'Import';
+  const file = document.createElement('input'); file.type = 'file'; file.accept = '.json,.txt,application/json,text/plain'; file.hidden = true;
+  ex.addEventListener('click', () => { hideBy(); exportBackup(); });
+  im.addEventListener('click', () => { hideBy(); file.value = ''; file.click(); });
+  file.addEventListener('change', () => { closeSettings(); importBackup(file.files && file.files[0]); });
+  btns.append(ex, im, file);
+  row.append(lab, btns);
+  const tip = (el, t) => { el.addEventListener('pointerenter', () => showTip(el, t, null, '')); el.addEventListener('pointerleave', hideBy); };
+  tip(lab, 'Your playlists, MyTV channels, favourites, DJs and settings are kept only in this browser. Export saves them all in one file; Import brings them back after clearing browser data or on another computer.');
+  tip(ex, 'Save everything as a .json file (inside Free4Talk it is copied: paste it into Notepad and save)');
+  tip(im, 'Pick a GEO Player backup file to bring everything back');
+  return row;
+}
 // a one-click row in the settings menu (no switch)
 function actionRow(icon, label, tip, onClick) {
   const row = document.createElement('button'); row.type = 'button'; row.className = 'set-row set-action';
@@ -2073,6 +2152,7 @@ function buildSettings() {
       store.set(DJ_KEEP_KEY, keepDjs() ? '0' : '1'); saveDjs(); buildSettings();
       status(keepDjs() ? 'Your DJs stay DJ until you remove them.' : 'Your DJs stay DJ until midnight.');
     }));
+  m.append(backupRow());
   m.append(actionRow(ICONS.tour, 'Take the tour',
     'A quick step-by-step look at what GEO Player can do, part by part. Only you see it.',
     () => { closeSettings(); if (typeof startTour === 'function') startTour(); }));
