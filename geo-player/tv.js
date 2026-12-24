@@ -369,6 +369,23 @@ async function addMyTv() {
   else status(`“${name}” saved to your MyTV. Only the host and co‑hosts can put it on for everyone.` + note);
 }
 $('#tvAddBtn').addEventListener('click', addMyTv);
+// Reorder your favorites: hold (mouse or finger) on a starred channel and drag it among the other starred ones
+dragSort($('#tvList'), {
+  row: '.tv-row',
+  can: li => li.classList.contains('my-fav') && !document.querySelector('.tv-rename'),
+  rows: () => [...$('#tvList').querySelectorAll('.tv-row.my-fav')],
+  drop(li, before) {
+    const name = li.dataset.n, list = [...myFavs()].filter(n => n !== name);
+    // land in front of the row below; at the end = right after the last starred row shown
+    const rs = [...$('#tvList').querySelectorAll('.tv-row.my-fav')].filter(r => r !== li);
+    let at = before ? list.indexOf(before.dataset.n) : (rs.length ? list.indexOf(rs[rs.length - 1].dataset.n) + 1 : list.length);
+    if (at < 0) at = list.length;
+    list.splice(at, 0, name);
+    store.set(FAV_KEY, JSON.stringify(list.slice(0, 200)));
+    publishFavs();
+  },
+  after() { buildList(); },
+});
 $('#tvAddName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addMyTv(); } });
 // ---- Favorites: everyone stars channels for themselves (saved in this browser for good); starred ones come first.
 // The host's own stars are shared with the room (S.game.tvFav, set only by the host's browser) and shown to guests and
@@ -395,6 +412,7 @@ function toggleFav(name) {
   status(on ? `“${name}” added to your favorites${myPlayer && isOwner() ? ' (everyone here sees your picks)' : ''}.` : `“${name}” removed from your favorites.`);
 }
 function buildList() {
+  if (sortingNow) return;                 // (not mid-drag)
   const ul = $('#tvList'); ul.textContent = '';
   if (!tvDir) return;
   const raw = $('#tvSearch').value.trim(), link = isLink(raw);
@@ -410,9 +428,12 @@ function buildList() {
   // your own channels live only under MyTV (not in All)
   const pool = tvCat === 'MyTV' ? [...mine, ...fromLists] : tvCat === 'All' ? tvDir.ch : tvDir.ch.filter(c => c[1] === tvCat);
   renderImport(lists);
+  // starred first, in the order you starred them (or dragged them); then the host's picks in the host's order
   const fav = myFavs(), hfav = hostFavs(), rank = c => (fav.has(c[0]) ? 0 : hfav.has(c[0]) ? 1 : 2);
+  const fi = new Map([...fav].map((n, i) => [n, i])), hi = new Map([...hfav].map((n, i) => [n, i]));
+  const within = c => (fav.has(c[0]) ? fi.get(c[0]) : hfav.has(c[0]) ? hi.get(c[0]) : -1);
   const rows = pool.filter(c => !q || c[0].toLowerCase().includes(q)).map((c, i) => [c, i])
-    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || within(a[0]) - within(b[0]) || a[1] - b[1]).map(x => x[0]);
   // big lists: draw the first 300 (search finds the rest)
   const SHOW = 300;
   rows.slice(0, SHOW).forEach(c => {
@@ -422,6 +443,7 @@ function buildList() {
     li.title = c[4] ? c[0] + ' · MyTV · ' + c[3][0] : c[0] + ' · ' + c[1];
     li.append(logoImg(c[2], c[0]), nm);
     const mine = fav.has(c[0]);
+    if (mine) { li.classList.add('my-fav'); li.dataset.n = c[0]; li.title += ' · hold and drag to reorder your favorites'; }
     if (hfav.has(c[0]) && !(myPlayer && isOwner())) {   // guests / co-hosts: the host's favorite
       const hb = document.createElement('span'); hb.className = 'tv-hostfav'; hb.textContent = 'Host\u2019s pick'; hb.title = 'One of the host\u2019s favorite channels';
       li.append(hb);

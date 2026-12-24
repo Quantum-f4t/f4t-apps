@@ -5,7 +5,7 @@
 const TOUR_MUSIC = [
   { title: 'Welcome to GEO Player', text: 'Watch YouTube together: everyone hears the same song at the same moment. This short tour shows you around.' },
   { el: '#addBar', title: 'Add music', text: 'Search with words or paste a YouTube link (Shorts too). You and your DJs add songs; everyone else sends suggestions that you accept or dismiss.' },
-  { el: '#list', alt: '#emptyList', title: 'The queue', text: 'Hover a song: Play next or ✕ to remove it. A ˅ means the video has chapters: open it to jump to a part. "Clear queue" shows with 2 songs or more.' },
+  { el: '#list', alt: '#emptyList', title: 'The queue', text: 'Hover a song: Play next, Skip (passed over when its turn comes) or ✕ to remove it. Drag a song up or down to change the order. A ˅ means the video has chapters: open it to jump to a part. "Clear queue" shows with 2 songs or more.' },
   { el: '#video', hover: true, title: 'The video', text: 'Everyone stays in sync. Hover it for the channel and views (top left), Undo and Copy link (top right). Each person taps the video once for sound.' },
   { el: '.panel-player', hover: true, title: 'Controls', text: 'Play and skip, the timeline (hover it for the time), like or dislike the song (hover to see who), your own volume, subtitles (CC) and Big video.' },
   { el: '#people', title: 'Who\'s here', text: 'Click someone\'s avatar to make them DJ: DJs can add, skip and reorder songs like you. The small icon shows if they\'re on a phone or a computer.' },
@@ -16,7 +16,7 @@ const TOUR_MUSIC = [
 ];
 const TOUR_TV = [
   { title: 'Welcome to TV Mode', text: 'Everyone here watches the same live channel. This short tour shows you around.' },
-  { el: '#tvDir', title: 'Channels', text: 'Search or pick a category. ★ stars your favourites; the host\'s picks show for everyone. Under MyTV, paste a stream link to save your own channels.' },
+  { el: '#tvDir', title: 'Channels', text: 'Search or pick a category. ★ stars your favourites (hold one and drag it to reorder them); the host\'s picks show for everyone. Under MyTV, paste a stream link to save your own channels.' },
   { el: '#video', title: 'The picture', text: 'Tap it for sound: volume is yours alone. Hide the sidebar with the arrow (or H) to make the picture bigger.' },
   { el: '.panel-player', hover: true, title: 'Volume & subtitles', text: 'Your own volume, and subtitles (CC) when the channel has them: change their look and size.' },
   { el: '#tvExit', title: 'Back to the music', text: 'Exit TV brings everyone back to the music player (Escape does it too).' },

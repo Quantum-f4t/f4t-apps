@@ -75,20 +75,26 @@ function goTo(index) {
   setTimeline(0);
   return true;
 }
+// Songs marked Skip (t.sk) are passed over when their turn comes (they can still be picked by hand).
+const nextPlayable = from => { const q = S.game.queue; for (let i = from + 1; i < q.length; i++) if (!q[i].sk) return i; return -1; };
+const prevPlayable = from => { const q = S.game.queue; for (let i = from - 1; i >= 0; i--) if (!q[i].sk) return i; return -1; };
+function goNext() {                          // the next song not marked Skip; at the end a playlist starts over
+  const i = nextPlayable(curIndex());
+  return i >= 0 ? goTo(i) : wrapPlaylist();
+}
 function advance() {                       // next song; at the end a playlist starts over, a Jam Session stops
-  if (goTo(curIndex() + 1)) return;
-  if (!wrapPlaylist()) { S.game.playing = false; setTimeline(0); }
+  if (!goNext()) { S.game.playing = false; setTimeline(0); }
 }
 // End of a playlist: back to its first song (a new random order when shuffle is on). False when not a playlist.
 function wrapPlaylist() {
-  if (!plMode() || !S.game.queue.length) return false;
+  if (!plMode() || !S.game.queue.some(t => !t.sk)) return false;   // (every song marked Skip: stop)
   const p = S.game.pl && plById(S.game.pl.lid);
   if (p && p.shuffle) { rememberPl(); S.game.queue = plQueue(p); }
-  return goTo(0);
+  return goTo(nextPlayable(-1));
 }
 
 // Who may change the music: the host and the people the host made DJ.
-const CONTROL = new Set(['ADD', 'REMOVE', 'CLEAR', 'MOVE_NEXT', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT', 'UNDO']);
+const CONTROL = new Set(['ADD', 'REMOVE', 'CLEAR', 'MOVE_NEXT', 'MOVE', 'SKIPMARK', 'PLAY_KEY', 'PLAY', 'PAUSE', 'SEEK', 'NEXT', 'PREV', 'ACCEPT', 'UNDO']);
 const suggs = () => (Array.isArray(S.game.suggestions) ? S.game.suggestions : []);
 const djs = () => (Array.isArray(S.game.djs) ? S.game.djs : []);
 // Playlist mode: the host plays one of their saved YouTube playlists; everyone else only listens (and likes).
@@ -105,7 +111,7 @@ const iAmDj = () => S.ready && !isOwner() && !!ownerId() && !hostGone() && djs()
 
 // Who did the last thing (shown under the title and as a short notice over the video): action -> code
 const ACT_LAST = { PLAY: 'play', PAUSE: 'pause', NEXT: 'next', PREV: 'prev', PLAY_KEY: 'pick', SEEK: 'seek', ADD: 'add',
-                   REMOVE: 'remove', CLEAR: 'clear', MOVE_NEXT: 'upnext', ACCEPT: 'accept', ENDED: 'ended' };
+                   REMOVE: 'remove', CLEAR: 'clear', MOVE_NEXT: 'upnext', MOVE: 'move', ACCEPT: 'accept', ENDED: 'ended' };
 function setLast(by, code, title = '', pos, chapter) {
   S.game.last = { by: by || '', a: code, t: (title || '').slice(0, 80), at: Date.now(), ...(pos !== undefined ? { p: Math.round(pos) } : {}),
                   ...(chapter ? { c: String(chapter).slice(0, 90) } : {}) };
@@ -113,6 +119,7 @@ function setLast(by, code, title = '', pos, chapter) {
 // Undo (host/DJ, up to 3 steps, kept by the owner in S.game.undo so everyone's button knows):
 //  { u: 't', k, pos }                     = the timeline before a jump / skip: back to that song and second
 //  { u: 'r', items: [{ i, t }], k?, pos?, playing? } = songs removed (one, or the whole queue): put back where they were
+//  { u: 'm', k, i }                       = a song dragged to another place: back to position i
 const undoList = () => (Array.isArray(S.game.undo) ? S.game.undo : []);
 function makeUndo(a) {
   const g = S.game, cur = curItem();
@@ -125,6 +132,7 @@ function makeUndo(a) {
       if (i < 0) return null;
       return { u: 'r', items: [{ i, t: copy(g.queue[i]) }], ...(here && here.k === a.k ? here : {}) };
     }
+    case 'MOVE': { const i = g.queue.findIndex(t => t.k === a.k); return i < 0 ? null : { u: 'm', k: a.k, i }; }
     case 'CLEAR': return g.queue.length ? { u: 'r', items: g.queue.map((t, i) => ({ i, t: copy(t) })), ...(here || {}) } : null;
   }
   return null;
@@ -150,6 +158,15 @@ function applyUndo(fromId) {
     return true;
   }
   if (plMode()) return true;
+  if (s.u === 'm') {                         // a drag: the song goes back where it was
+    const j = g.queue.findIndex(x => x.k === s.k);
+    if (j < 0) return true;
+    const [t] = g.queue.splice(j, 1);
+    g.queue.splice(Math.min(s.i, g.queue.length), 0, t);
+    g.flash = { n: n + 1, ks: [t.k] };
+    setLast(fromId, 'undom', titleOf(t));
+    return true;
+  }
   const back = [];
   s.items.slice().sort((x, y) => x.i - y.i).forEach(({ i, t }) => {
     if (!t || !YT_ID.test(t.id) || g.queue.some(x => x.k === t.k) || g.queue.length >= 200) return;
@@ -241,7 +258,23 @@ function applyAction(a, fromId) {
       const i = g.queue.findIndex(t => t.k === a.k), c = curIndex();
       if (i < 0 || i === c || i === c + 1 || plMode()) return;
       const [t] = g.queue.splice(i, 1);
+      delete t.sk;                           // wanted next: no longer skipped
       g.queue.splice(curIndex() + 1, 0, t);   // (no song playing: it goes first)
+      break;
+    }
+    case 'SKIPMARK': {                       // host or DJ (playlists: host): pass over this song when its turn comes
+      const t = g.queue.find(x => x.k === a.k);
+      if (!t || !!t.sk === !!a.on) return;
+      if (a.on) t.sk = 1; else delete t.sk;
+      setLast(fromId, a.on ? 'skon' : 'skoff', titleOf(t));
+      if (plMode()) rememberPl();
+      break;
+    }
+    case 'MOVE': {                           // host or DJ dragged a song to another place (to = its new position)
+      const i = g.queue.findIndex(t => t.k === a.k), to = Math.round(Number(a.to));
+      if (plMode() || i < 0 || !Number.isFinite(to) || to < 0 || to >= g.queue.length || to === i) return;
+      const [t] = g.queue.splice(i, 1);
+      g.queue.splice(to, 0, t);
       break;
     }
     case 'PLAY_KEY': {
@@ -269,10 +302,11 @@ function applyAction(a, fromId) {
       setTimeline(p);
       break;
     }
-    case 'NEXT': if (!goTo(curIndex() + 1) && !wrapPlaylist()) return; break;
+    case 'NEXT': if (!goNext()) return; break;
     case 'PREV': {
-      if (expected() > 5 || curIndex() <= 0) setTimeline(0);
-      else goTo(curIndex() - 1);
+      const j = prevPlayable(curIndex());
+      if (expected() > 5 || j < 0) setTimeline(0);
+      else goTo(j);
       break;
     }
     case 'ENDED': {                          // someone's player reached the end of this song
@@ -303,7 +337,7 @@ function applyAction(a, fromId) {
     default: return;
   }
   if (ACT_LAST[a.type]) {
-    const song = ['REMOVE', 'MOVE_NEXT', 'ACCEPT'].includes(a.type) ? target : a.type === 'ADD' ? g.queue[g.queue.length - 1] : curItem();
+    const song = ['REMOVE', 'MOVE_NEXT', 'MOVE', 'ACCEPT'].includes(a.type) ? target : a.type === 'ADD' ? g.queue[g.queue.length - 1] : curItem();
     setLast(a.type === 'ENDED' ? '' : fromId, ACT_LAST[a.type], song ? titleOf(song) : '', a.type === 'SEEK' ? Number(a.pos) || 0 : undefined,
             (a.type === 'SEEK' || a.type === 'PLAY_KEY') && typeof a.ch === 'string' ? a.ch : '');
   }
@@ -535,7 +569,7 @@ function shuffled(arr) {
 function plQueue(p, firstId) {
   let tracks = p.tracks.slice(0, 200);
   if (p.shuffle) { const f = tracks.find(t => t.id === firstId); tracks = f ? [f, ...shuffled(tracks.filter(t => t !== f))] : shuffled(tracks); }
-  return tracks.map(t => ({ k: S.game.seq++, id: t.id, title: t.title || '', v: cleanVotes(t.v), ...(t.sh ? { sh: 1 } : {}) }));
+  return tracks.map(t => ({ k: S.game.seq++, id: t.id, title: t.title || '', v: cleanVotes(t.v), ...(t.sh ? { sh: 1 } : {}), ...(t.sk ? { sk: 1 } : {}) }));
 }
 // write the playing playlist's place and likes back into its saved copy
 function rememberPl() {
@@ -544,7 +578,7 @@ function rememberPl() {
   const it = curItem();
   p.cur = it ? it.id : null; p.pos = Math.round(expected());
   const byId = new Map(g.queue.map(t => [t.id, t]));
-  p.tracks.forEach(t => { const q = byId.get(t.id); if (q) { t.v = cleanVotes(q.v); if (q.title && !t.title) t.title = q.title; } });
+  p.tracks.forEach(t => { const q = byId.get(t.id); if (q) { t.v = cleanVotes(q.v); if (q.sk) t.sk = 1; else delete t.sk; if (q.title && !t.title) t.title = q.title; } });
   savePls();
 }
 function enterPlaylist(lid, { resume = true, play = true, by } = {}) {
@@ -996,7 +1030,7 @@ function loadQueue() {
     if (!d || !Array.isArray(d.queue)) return null;
     const queue = d.queue.filter(t => t && Number.isInteger(t.k) && YT_ID.test(t.id)).slice(0, 200)
       .map(t => ({ k: t.k, id: t.id, title: typeof t.title === 'string' ? t.title.slice(0, 150) : '', v: cleanVotes(t.v),
-                    ...(typeof t.by === 'string' ? { by: t.by.slice(0, 80) } : {}), ...(t.sh ? { sh: 1 } : {}) }));
+                    ...(typeof t.by === 'string' ? { by: t.by.slice(0, 80) } : {}), ...(t.sh ? { sh: 1 } : {}), ...(t.sk ? { sk: 1 } : {}) }));
     if (!queue.length) return null;
     const cur = queue.some(t => t.k === d.cur) ? d.cur : queue[0].k;
     const seq = Math.max(Number(d.seq) || 0, ...queue.map(t => t.k + 1));
@@ -1237,7 +1271,7 @@ addEventListener('keydown', e => {
 
 // "Playing next" card (big video): the host or a DJ clicks it to play that song now
 $('#upNext').addEventListener('click', () => {
-  const i = curIndex(), next = i >= 0 ? S.game.queue[i + 1] : null;
+  const i = curIndex(), next = i >= 0 ? S.game.queue[nextPlayable(i)] : null;
   if (next && iCanControl()) act({ type: 'PLAY_KEY', k: next.k });
 });
 $('#list').addEventListener('click', e => {
@@ -1248,7 +1282,100 @@ $('#list').addEventListener('click', e => {
   if (!iCanControl()) return;
   if (e.target.closest('.del')) act({ type: 'REMOVE', k });
   else if (e.target.closest('.pn')) act({ type: 'MOVE_NEXT', k });
+  else if (e.target.closest('.sk')) { const t = S.game.queue.find(x => x.k === k); if (t) act({ type: 'SKIPMARK', k, on: !t.sk }); }
   else if (k !== S.game.cur || !S.game.playing) act({ type: 'PLAY_KEY', k });
+});
+
+// ---- Drag to reorder (queue songs here, TV favorites in tv.js) ----------------------------------------------------
+// Mouse: hold the button 0.35 s, or just start dragging. Touch: hold 0.35 s (a quick swipe still scrolls the list).
+// A line shows where it will land; near the top / bottom edge the list scrolls. Escape cancels. While dragging, the
+// list isn't rebuilt (sortingNow). o = { row: selector, can(li), rows(li): the rows it may move among,
+// drop(li, before): before = the row it lands in front of, or null = after the last of rows(li) }
+function dragSort(ul, o) {
+  const HOLD = 350;
+  let st = null, eatClick = false;
+  const line = document.createElement('div'); line.className = 'drop-line';
+  const slot = y => { const rs = st.rows.filter(r => r !== st.li); return rs.find(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; }) || null; };
+  function place() {
+    const dy = st.y - st.y0 + (ul.scrollTop - st.sc0);
+    st.li.style.transform = `translateY(${dy}px)`;
+    const before = slot(st.y), rs = st.rows.filter(r => r !== st.li), last = rs[rs.length - 1];
+    st.before = before;
+    if (!last) { line.style.display = 'none'; return; }
+    line.style.display = '';
+    line.style.top = (before ? before.offsetTop : last.offsetTop + last.offsetHeight) - 1 + 'px';
+  }
+  function tick() {
+    if (!st || !st.on) return;
+    const r = ul.getBoundingClientRect(), edge = 30;
+    if (st.y < r.top + edge) ul.scrollTop -= Math.ceil((r.top + edge - st.y) / 4);
+    else if (st.y > r.bottom - edge) ul.scrollTop += Math.ceil((st.y - r.bottom + edge) / 4);
+    place();
+    st.raf = requestAnimationFrame(tick);
+  }
+  function begin() {
+    if (!st || st.on || !o.can(st.li)) { st = null; return; }
+    st.rows = o.rows(st.li);
+    if (st.rows.length < 2) { st = null; return; }
+    st.on = true; sortingNow = true; st.sc0 = ul.scrollTop;
+    st.li.classList.add('dragging'); ul.classList.add('sorting'); ul.append(line);
+    try { st.li.setPointerCapture(st.pid); } catch (e) {}
+    if (st.touch) try { navigator.vibrate && navigator.vibrate(12); } catch (e) {}
+    hideBy();
+    tick();
+  }
+  function end(drop) {
+    if (!st) return;
+    clearTimeout(st.timer);
+    const s = st; st = null;
+    if (!s.on) return;
+    cancelAnimationFrame(s.raf);
+    s.li.classList.remove('dragging'); s.li.style.transform = ''; ul.classList.remove('sorting'); line.remove();
+    sortingNow = false;
+    eatClick = true; setTimeout(() => { eatClick = false; }, 0);   // the click that ends a drag doesn't play the row
+    if (drop) o.drop(s.li, s.before);
+    o.after && o.after();
+  }
+  ul.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || st) return;
+    const li = e.target.closest(o.row);
+    if (!li || !ul.contains(li) || e.target.closest('button, input, a') || !o.can(li)) return;
+    st = { li, pid: e.pointerId, x0: e.clientX, y0: e.clientY, y: e.clientY, touch: e.pointerType === 'touch', on: false };
+    st.timer = setTimeout(begin, HOLD);
+  });
+  addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.pid) return;
+    st.y = e.clientY;
+    if (st.on) { place(); return; }
+    const far = Math.abs(e.clientY - st.y0) + Math.abs(e.clientX - st.x0);
+    if (st.touch) { if (far > 10) end(false); }   // the finger is scrolling
+    else if (far > 6) { clearTimeout(st.timer); begin(); }
+  });
+  addEventListener('pointerup', e => { if (st && e.pointerId === st.pid) end(true); });
+  addEventListener('pointercancel', e => { if (st && e.pointerId === st.pid) end(false); });
+  addEventListener('keydown', e => { if (st && st.on && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } }, true);
+  ul.addEventListener('touchmove', e => { if (st && st.on) e.preventDefault(); }, { passive: false });   // no scrolling mid-drag
+  ul.addEventListener('contextmenu', e => { if (st) e.preventDefault(); });   // the long press
+  ul.addEventListener('click', e => { if (eatClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+// Queue: host / DJ, Jam Session only (a playlist keeps YouTube's order)
+dragSort($('#list'), {
+  row: 'li',
+  can: () => iCanControl() && !plMode() && !S.game.tv && S.game.queue.length > 1,
+  rows: () => [...$('#list').children].filter(r => r.matches('li')),
+  drop(li, before) {
+    const q = S.game.queue, k = Number(li.dataset.k), i = q.findIndex(t => t.k === k);
+    const b = before ? q.findIndex(t => t.k === Number(before.dataset.k)) : q.length;
+    if (i < 0 || b < 0) return;
+    const to = b > i ? b - 1 : b;
+    if (to !== i) {
+      // move it on screen right away (the owner's STATE follows)
+      if (before) $('#list').insertBefore(li, before); else $('#list').append(li);
+      [...$('#list').children].forEach((r, n) => { const nm = r.querySelector('.num'); if (nm) nm.textContent = n + 1; });
+      act({ type: 'MOVE', k, to });
+    }
+  },
+  after() { render(); setTimeout(() => { if (!sortingNow) { listKey = ''; render(); } }, 1500); },   // (re-check against the room's order)
 });
 
 // ---- chapters, views, channel (ytdata.js) ------------------------------------------------------------------------
@@ -1397,6 +1524,8 @@ const ICONS = {
   searchPlus: stroke('M21 21l-4.3-4.3', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M11 8v6', 'M8 11h6'),
   plus: stroke('M12 5v14', 'M5 12h14'),
   expand: stroke('M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'),
+  // Skip: an arrow jumping over a song
+  skipOver: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a8 8 0 0 1 15.2-3.5"/><path d="M20 7v5h-5"/><path d="M9 19h6"/></svg>',
   playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 11h12M4 16h6"/><path d="M14.5 14v7l5.5-3.5z" fill="currentColor" stroke-linejoin="round"/></svg>',
   shrink: stroke('M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7'),
   // filled (no outline) heart and thumbs down
@@ -1515,6 +1644,8 @@ function renderMode() {
 function undoTitle(s) {
   if (!s) return 'Nothing to undo';
   if (s.u === 't') { const t = S.game.queue.find(x => x.k === s.k); return t ? `Undo: back to ${fmt(s.pos)} in “${titleOf(t)}”` : 'Undo'; }
+  if (s.u === 'm') { const t = S.game.queue.find(x => x.k === s.k); return t ? `Undo: put “${titleOf(t)}” back in its place` : 'Undo'; }
+  if (!Array.isArray(s.items)) return 'Undo';
   return s.items.length === 1 ? `Undo: bring back “${titleOf(s.items[0].t)}”` : `Undo: bring back ${s.items.length} songs`;
 }
 function renderUndo() {
@@ -1543,6 +1674,10 @@ function lastText(L) {
     case 'undor': return `Undo: brought back ${q}`;
     case 'undorn': return `Undo: brought back ${L.p || 0} songs`;
     case 'upnext': return `Moved ${q} up next`;
+    case 'move': return `Moved ${q} in the queue`;
+    case 'skon': return `Will skip ${q} when its turn comes`;
+    case 'skoff': return `Won't skip ${q} anymore`;
+    case 'undom': return `Undo: put ${q} back in its place`;
     case 'accept': return `Added the suggestion ${q}`;
     case 'ended': return 'Song ended: the next one started';
     case 'pl': return `Switched to the playlist ${q}`;
@@ -1663,7 +1798,7 @@ function showVoters(btn, v) {
   $(sel).addEventListener('mouseenter', () => { voteHover = v; showVoters($(sel), v); });
   $(sel).addEventListener('mouseleave', () => { voteHover = 0; hideBy(); });
 });
-const rowTip = (li, t, verb) => { const nm = li.querySelector('.name'); showTip(li, t && cutOff(nm) ? titleOf(t) : '', t && t.by, verb); };
+const rowTip = (li, t, verb) => { if (sortingNow) return; const nm = li.querySelector('.name'); showTip(li, t && cutOff(nm) ? titleOf(t) : '', t && t.by, verb); };
 $('#list').addEventListener('mouseover', e => {
   const li = e.target.closest('li'); if (!li) return;
   rowTip(li, S.game.queue.find(x => x.k === Number(li.dataset.k)), 'Added by');
@@ -1674,7 +1809,7 @@ $('#suggList').addEventListener('mouseover', e => {
 });
 $('#title').addEventListener('mouseenter', () => { const it = curItem(); if (it && cutOff($('#title'))) showTip($('#title'), titleOf(it), it.by, 'Added by'); });
 $('#upNext').addEventListener('mouseenter', () => {
-  const i = curIndex(), nx = i >= 0 ? S.game.queue[i + 1] : null;
+  const i = curIndex(), nx = i >= 0 ? S.game.queue[nextPlayable(i)] : null;
   if (nx) showTip($('#upNext'), cutOff($('#upNextName')) ? titleOf(nx) : '', nx.by, 'Added by');
 });
 ['#list', '#suggList', '#title', '#upNext'].forEach(sel => $(sel).addEventListener('mouseleave', hideBy));
@@ -1828,7 +1963,7 @@ function status(text, err = false, ms = 0) {
 }
 function note(text, warn = false) { const el = $('#note'); el.textContent = text; el.classList.toggle('warn', warn); }
 
-let rosterKey = '', listKey = '', plNoteKey = '', plNoteTimer = 0;
+let sortingNow = false, rosterKey = '', listKey = '', plNoteKey = '', plNoteTimer = 0;
 let seenFlash = null;   // last undo animation shown (S.game.flash.n)
 function render() {
   const g = S.game, item = curItem(), i = curIndex();
@@ -1914,8 +2049,8 @@ function render() {
   note(hostGone() ? 'The host closed the app. Ask them to reopen it to keep listening together.' : '', true);
 
   // Queue: rebuild only when it changes
-  const lk = g.queue.map(t => t.k + ':' + t.title + (t.sh ? 's' : '') + (t.c ? 'c' + t.c : '')).join('|') + '#' + g.cur;
-  if (lk !== listKey) {
+  const lk = g.queue.map(t => t.k + ':' + t.title + (t.sh ? 's' : '') + (t.c ? 'c' + t.c : '') + (t.sk ? 'k' : '')).join('|') + '#' + g.cur;
+  if (lk !== listKey && !sortingNow) {
     listKey = lk;
     const ul = $('#list');
     ul.textContent = '';
@@ -1923,6 +2058,7 @@ function render() {
       const li = document.createElement('li');
       li.dataset.k = t.k;
       if (t.k === g.cur) li.className = 'active';
+      if (t.sk) li.classList.add('sk-row');
       const num = document.createElement('span'); num.className = 'num'; num.textContent = n + 1;
       const th = document.createElement('span'); th.className = 'thumb';
       const img = document.createElement('img'); img.loading = 'lazy'; img.alt = '';
@@ -1935,7 +2071,11 @@ function render() {
         const pn = document.createElement('button'); pn.className = 'pn'; pn.title = 'Play next'; pn.innerHTML = ICONS.playNext;
         li.append(pn);
       }
-      li.append(del);
+      // Skip: pass over this song when its turn comes (stays lit while on)
+      const sk = document.createElement('button'); sk.className = 'sk' + (t.sk ? ' on' : '');
+      sk.title = t.sk ? 'Skipped when its turn comes · click to play it again' : 'Skip it when its turn comes';
+      sk.setAttribute('aria-pressed', String(!!t.sk)); sk.innerHTML = ICONS.skipOver;
+      li.append(sk, del);
       // chapters: a ˅ that stays visible (anyone can open them)
       if (t.c) { const cb = document.createElement('button'); cb.className = 'ch-btn'; cb.title = `${t.c} chapters`; cb.setAttribute('aria-label', `Show the ${t.c} chapters`); cb.innerHTML = ICONS.caret; li.append(cb); }
       ul.append(li);
@@ -1964,7 +2104,7 @@ function render() {
   }
 
   // Big video view: "Playing next" card
-  const next = i >= 0 ? g.queue[i + 1] : null;
+  const next = i >= 0 ? g.queue[nextPlayable(i)] : null;
   $('#upNext').hidden = !next;
   $('#upNext').classList.toggle('can-play', canAct);
   $('#upNext').title = canAct ? 'Play it now' : '';

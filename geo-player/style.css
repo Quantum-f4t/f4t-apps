@@ -1002,3 +1002,32 @@ body.full.tour-hover .panel-player { opacity: 1; transform: none; }
 .trend-bar select:hover:not(:disabled) { border-color: var(--hi-border); }
 .trend-bar select:disabled { cursor: default; opacity: 1; }
 .trend-bar select option { background: #1b1e27; color: #e8e9ed; }
+
+/* ---- Skip mark (queue rows: passed over when its turn comes) ---- */
+.sk { width: 26px; height: 26px; flex: none; border-radius: 8px; color: var(--muted); opacity: 0; }
+.sk svg { width: 15px; height: 15px; }
+#list li:hover .sk, .sk.on { opacity: 1; }
+.sk:hover { background: var(--hi-bg); color: var(--hi); }
+.sk.on { color: #f5a524; }
+.sk.on:hover { background: rgba(245,165,36,.14); color: #f5a524; }
+body.compact .sk { width: 22px; height: 22px; }
+#list.readonly .sk:not(.on) { display: none; }
+#list.readonly .sk.on { pointer-events: none; }
+#list li.sk-row .name, #list li.sk-row .thumb { opacity: .45; }
+#list li.sk-row .name { text-decoration: line-through; text-decoration-color: rgba(245,165,36,.6); }
+@media (hover: none) { #list:not(.readonly) .sk { opacity: .55; } #list .sk.on { opacity: 1; } }
+
+/* ---- Drag to reorder (queue, TV favorites) ---- */
+#list li, .tv-row.my-fav { -webkit-touch-callout: none; }
+.tv-row.my-fav { user-select: none; }
+#list:not(.pl):not(.readonly) li:hover .num { font-size: 0; }
+#list:not(.pl):not(.readonly) li:hover .num::before {   /* a grip: you can drag it */
+  content: ''; display: inline-block; width: 8px; height: 12px; vertical-align: middle; opacity: .8;
+  background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) 0 0 / 4px 4px; }
+.tv-list { position: relative; }
+.sorting { cursor: grabbing; }
+.sorting li, .sorting .tv-row { cursor: grabbing; }
+li.dragging, .tv-row.dragging { position: relative; z-index: 5; background: var(--panel-btn) !important; opacity: .92;
+  box-shadow: 0 8px 22px rgba(0,0,0,.45), 0 0 0 1px var(--hi-bg); transition: none; pointer-events: none; }
+.drop-line { position: absolute; left: 4px; right: 4px; height: 2px; border-radius: 2px; background: var(--hi);
+  box-shadow: 0 0 8px var(--hi); pointer-events: none; z-index: 6; }
