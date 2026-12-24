@@ -1760,7 +1760,9 @@ function showTip(anchor, title, id, verb) {
 function placeTip(anchor, dx) {
   byTip.hidden = false;
   const r = anchor.getBoundingClientRect(), w = byTip.offsetWidth, hh = byTip.offsetHeight;
-  byTip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + dx)) + 'px';
+  // wide things (song rows): a little in from the left edge; small ones (icons, buttons): centred over them
+  const x = r.width < 80 ? r.left + r.width / 2 - w / 2 : r.left + dx;
+  byTip.style.left = Math.max(6, Math.min(innerWidth - w - 6, x)) + 'px';
   const top = r.top - hh - 6 >= 4 ? r.top - hh - 6 : r.bottom + 6;
   byTip.style.top = Math.max(4, Math.min(innerHeight - hh - 4, top)) + 'px';
 }
@@ -1892,6 +1894,9 @@ function voteFor(v) {
 $('#upBtn').addEventListener('click', () => voteFor(1));
 $('#downBtn').addEventListener('click', () => voteFor(-1));
 // Floating hearts (or thumbs down) over the video when someone votes
+// vivid shades of one colour, picked at random for each floating heart / thumb
+const HEART_SHADES = ['#ff2d55', '#fe2c55', '#ff1744', '#ff4d7d', '#ff6b9a', '#e91e63', '#ff3b5c', '#ff7aa8'];
+const THUMB_SHADES = ['#3b82f6', '#2f6bff', '#4f8cff', '#60a5fa', '#1d4ed8', '#6d9eff', '#2563eb', '#7cb4ff'];
 function burst(v) {
   const fx = $('#fx');
   if (!fx || fx.childElementCount > 60) return;
@@ -1900,8 +1905,8 @@ function burst(v) {
     const el = document.createElement('span');
     el.className = 'float ' + (v > 0 ? 'heart' : 'thumb');
     el.innerHTML = v > 0 ? ICONS.heart : ICONS.thumbDown;
-    const size = 22 + Math.random() * 22;
-    el.style.cssText = `left:${8 + Math.random() * 84}%;width:${size}px;height:${size}px;` +
+    const size = 22 + Math.random() * 22, shades = v > 0 ? HEART_SHADES : THUMB_SHADES;
+    el.style.cssText = `color:${shades[Math.floor(Math.random() * shades.length)]};left:${8 + Math.random() * 84}%;width:${size}px;height:${size}px;` +
       `--dx:${(Math.random() * 80 - 40).toFixed(0)}px;--rot:${(Math.random() * 50 - 25).toFixed(0)}deg;` +
       `animation-duration:${(2.2 + Math.random() * 1.4).toFixed(2)}s;animation-delay:${(Math.random() * .6).toFixed(2)}s`;
     el.addEventListener('animationend', () => el.remove());
