@@ -157,7 +157,6 @@ function applyUndo(fromId) {
     setLast(fromId, 'undot', titleOf(t), s.pos);
     return true;
   }
-  if (plMode()) return true;
   if (s.u === 'm') {                         // a drag: the song goes back where it was
     const j = g.queue.findIndex(x => x.k === s.k);
     if (j < 0) return true;
@@ -167,6 +166,7 @@ function applyUndo(fromId) {
     setLast(fromId, 'undom', titleOf(t));
     return true;
   }
+  if (plMode()) return true;
   const back = [];
   s.items.slice().sort((x, y) => x.i - y.i).forEach(({ i, t }) => {
     if (!t || !YT_ID.test(t.id) || g.queue.some(x => x.k === t.k) || g.queue.length >= 200) return;
@@ -272,7 +272,7 @@ function applyAction(a, fromId) {
     }
     case 'MOVE': {                           // host or DJ dragged a song to another place (to = its new position)
       const i = g.queue.findIndex(t => t.k === a.k), to = Math.round(Number(a.to));
-      if (plMode() || i < 0 || !Number.isFinite(to) || to < 0 || to >= g.queue.length || to === i) return;
+      if (i < 0 || !Number.isFinite(to) || to < 0 || to >= g.queue.length || to === i) return;
       const [t] = g.queue.splice(i, 1);
       g.queue.splice(to, 0, t);
       break;
@@ -1358,10 +1358,11 @@ function dragSort(ul, o) {
   ul.addEventListener('contextmenu', e => { if (st) e.preventDefault(); });   // the long press
   ul.addEventListener('click', e => { if (eatClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
-// Queue: host / DJ, Jam Session only (a playlist keeps YouTube's order)
+// Queue: whoever controls the music (Jam Session + Trending: host / DJ; own playlists: host). In a playlist the new
+// order lasts while it plays (it loops in that order); reopening it starts from YouTube's order again.
 dragSort($('#list'), {
   row: 'li',
-  can: () => iCanControl() && !plMode() && !S.game.tv && S.game.queue.length > 1,
+  can: () => iCanControl() && !S.game.tv && S.game.queue.length > 1,
   rows: () => [...$('#list').children].filter(r => r.matches('li')),
   drop(li, before) {
     const q = S.game.queue, k = Number(li.dataset.k), i = q.findIndex(t => t.k === k);
@@ -1524,8 +1525,8 @@ const ICONS = {
   searchPlus: stroke('M21 21l-4.3-4.3', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M11 8v6', 'M8 11h6'),
   plus: stroke('M12 5v14', 'M5 12h14'),
   expand: stroke('M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'),
-  // Skip: an arrow jumping over a song
-  skipOver: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a8 8 0 0 1 15.2-3.5"/><path d="M20 7v5h-5"/><path d="M9 19h6"/></svg>',
+  // Skip: an outlined play triangle against a bar
+  skipOver: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.8v14.4L16 12z"/><path d="M18.5 4.5v15"/></svg>',
   playNext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 11h12M4 16h6"/><path d="M14.5 14v7l5.5-3.5z" fill="currentColor" stroke-linejoin="round"/></svg>',
   shrink: stroke('M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7'),
   // filled (no outline) heart and thumbs down

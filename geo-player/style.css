@@ -1007,7 +1007,7 @@ body.full.tour-hover .panel-player { opacity: 1; transform: none; }
 .sk { width: 26px; height: 26px; flex: none; border-radius: 8px; color: var(--muted); opacity: 0; }
 .sk svg { width: 15px; height: 15px; }
 #list li:hover .sk, .sk.on { opacity: 1; }
-.sk:hover { background: var(--hi-bg); color: var(--hi); }
+.sk:hover { background: rgba(245,165,36,.14); color: #f5a524; }
 .sk.on { color: #f5a524; }
 .sk.on:hover { background: rgba(245,165,36,.14); color: #f5a524; }
 body.compact .sk { width: 22px; height: 22px; }
@@ -1020,8 +1020,8 @@ body.compact .sk { width: 22px; height: 22px; }
 /* ---- Drag to reorder (queue, TV favorites) ---- */
 #list li, .tv-row.my-fav { -webkit-touch-callout: none; }
 .tv-row.my-fav { user-select: none; }
-#list:not(.pl):not(.readonly) li:hover .num { font-size: 0; }
-#list:not(.pl):not(.readonly) li:hover .num::before {   /* a grip: you can drag it */
+#list:not(.readonly) li:hover .num { font-size: 0; }
+#list:not(.readonly) li:hover .num::before {   /* a grip: you can drag it */
   content: ''; display: inline-block; width: 8px; height: 12px; vertical-align: middle; opacity: .8;
   background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) 0 0 / 4px 4px; }
 .tv-list { position: relative; }
