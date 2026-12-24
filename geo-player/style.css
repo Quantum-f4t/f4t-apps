@@ -194,7 +194,7 @@ button svg { width: 18px; height: 18px; flex: none; }
 .fx .float svg { width: 100%; height: 100%; }
 /* solid and vivid, no outline; each one gets its own shade (set by burst()), a soft shadow lifts it off the video */
 .fx .float svg { fill: currentColor; stroke: none; filter: drop-shadow(0 2px 5px rgba(0,0,0,.35)); }
-.fx .heart { color: #ff2d55; } .fx .thumb { color: #3b82f6; }
+.fx .heart { color: #ff2d2d; } .fx .thumb { color: #7d8fa8; }
 @keyframes floatUp {
   0%   { opacity: 0; transform: translate(0, 0) scale(.5) rotate(0); }
   12%  { opacity: 1; transform: translate(calc(var(--dx) * .2), -12%) scale(1.1) rotate(calc(var(--rot) * .3)); }

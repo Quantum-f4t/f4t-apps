@@ -1895,8 +1895,8 @@ $('#upBtn').addEventListener('click', () => voteFor(1));
 $('#downBtn').addEventListener('click', () => voteFor(-1));
 // Floating hearts (or thumbs down) over the video when someone votes
 // vivid shades of one colour, picked at random for each floating heart / thumb
-const HEART_SHADES = ['#ff2d55', '#fe2c55', '#ff1744', '#ff4d7d', '#ff6b9a', '#e91e63', '#ff3b5c', '#ff7aa8'];
-const THUMB_SHADES = ['#3b82f6', '#2f6bff', '#4f8cff', '#60a5fa', '#1d4ed8', '#6d9eff', '#2563eb', '#7cb4ff'];
+const HEART_SHADES = ['#ff2d2d', '#f5222d', '#ff3b30', '#e8212e', '#ff4433', '#ff5233', '#ff3c4c', '#d91f26'];   // reds, a touch of orange
+const THUMB_SHADES = ['#7d8fa8', '#6b7d96', '#8c9bb0', '#5f7189', '#9aa8bb', '#74869e', '#56667c', '#8496ad'];   // blue-greys
 function burst(v) {
   const fx = $('#fx');
   if (!fx || fx.childElementCount > 60) return;
