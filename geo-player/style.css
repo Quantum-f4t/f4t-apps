@@ -301,6 +301,11 @@ body.vol-touch.vol-open #muteBtn { color: var(--hi); }
   body.full .up-next:not([hidden]) { display: block; grid-column: 1; grid-row: 4; }
   /* the playing song's chapters, above "Playing next" (scrolls when long) */
   body.full .big-chaps:not([hidden]) { display: flex; flex-direction: column; grid-column: 1; grid-row: 3; min-height: 0; max-height: 38vh; }
+  /* with chapters: Listening keeps only the room its avatars need (scrolls past 40% of the height) and the
+     chapters take all the free space (no empty box under the avatars) */
+  body.full:has(#bigChaps:not([hidden])) .people { grid-row: 1; max-height: 40vh; }
+  body.full:has(#bigChaps:not([hidden])) .people-row { overflow-y: auto; min-height: 0; }
+  body.full .big-chaps:not([hidden]) { grid-row: 2 / 4; max-height: none; }
 }
 /* Short app window in big video: compact player (2 rows: buttons + time bar, then volume + votes),
    no Listening hint, tighter spacing, so everything keeps its own room */
