@@ -2299,13 +2299,14 @@ function exportBackup() {
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (e) {}
   const n = Object.keys(data).length;
-  if (!n) { status('Nothing to back up yet.', false, 6000); return; }
-  if (window.top === window) { status(`Backup saved: ${name}`, false, 6000); return; }
+  if (!n) { status('Nothing to back up yet.', false, 6000); return 'none'; }
+  if (window.top === window) { status(`Backup saved: ${name}`, false, 6000); return 'saved'; }
   // Inside Free4Talk the app's frame may not download files (no allow-downloads), and nothing tells us whether the
   // download above went through: the backup is also copied, ready to paste into a text file.
   const copied = copyText(text);
-  if (copied) status(`Backup copied. If no file was downloaded: open Notepad, paste, and save it as ${name}`, false, 15000);
-  else showBackupText(text, name);
+  if (copied) return 'copied';   // (the Backup row shows how to save it)
+  showBackupText(text, name);
+  return 'box';
 }
 // last resort: the backup in a box, already selected, to copy with Ctrl+C (or long-press on a phone)
 function showBackupText(text, name) {
@@ -2343,11 +2344,31 @@ function backupRow() {
   const ex = document.createElement('button'); ex.type = 'button'; ex.className = 'bk-btn'; ex.textContent = 'Export';
   const im = document.createElement('button'); im.type = 'button'; im.className = 'bk-btn'; im.textContent = 'Import';
   const file = document.createElement('input'); file.type = 'file'; file.accept = '.json,.txt,application/json,text/plain'; file.hidden = true;
-  ex.addEventListener('click', () => { hideBy(); exportBackup(); });
+  // under the row: a short line that slides in after Export, then fades away
+  const note = document.createElement('span'); note.className = 'bk-note'; note.setAttribute('role', 'status');
+  let noteT = 0, btnT = 0;
+  ex.addEventListener('click', () => {
+    hideBy();
+    const r = exportBackup();
+    if (r !== 'copied' && r !== 'saved') return;
+    // the button: a quick pop, then a green tick (drawn in) for 2 s
+    clearTimeout(btnT);
+    if (!ex.classList.contains('done')) ex.style.minWidth = ex.offsetWidth + 'px';   // same size: the row doesn't move
+    ex.classList.remove('done'); void ex.offsetWidth; ex.classList.add('done');
+    ex.innerHTML = OK_ICO; ex.setAttribute('aria-label', r === 'copied' ? 'Copied' : 'Saved');
+    btnT = setTimeout(() => { ex.classList.remove('done'); ex.textContent = 'Export'; ex.removeAttribute('aria-label'); ex.style.minWidth = ''; }, 2200);
+    const day = new Date().toISOString().slice(0, 10);
+    note.innerHTML = r === 'copied'
+      ? '<b>Backup copied to the clipboard.</b> Paste it into Notepad and save it as <i>geo-player-backup-' + day + '.json</i>'
+      : '<b>Backup saved</b> in your downloads.';
+    clearTimeout(noteT);
+    note.classList.remove('show'); void note.offsetWidth; note.classList.add('show');
+    noteT = setTimeout(() => note.classList.remove('show'), 7000);
+  });
   im.addEventListener('click', () => { hideBy(); file.value = ''; file.click(); });
   file.addEventListener('change', () => { closeSettings(); importBackup(file.files && file.files[0]); });
   btns.append(ex, im, file);
-  row.append(lab, btns);
+  row.append(lab, btns, note);
   const tip = (el, t) => { el.addEventListener('pointerenter', () => showTip(el, t, null, '')); el.addEventListener('pointerleave', hideBy); };
   tip(lab, 'Your playlists, MyTV channels, favourites, DJs and settings are kept only in this browser. Export saves them all in one file; Import brings them back after clearing browser data or on another computer.');
   tip(ex, 'Save everything as a .json file (inside Free4Talk it is copied: paste it into Notepad and save)');
