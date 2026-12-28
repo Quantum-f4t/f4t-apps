@@ -242,7 +242,7 @@ $('#tvSound').addEventListener('click', () => {
 async function loadDir() {
   if (tvDir || tvDirLoading) return;
   tvDirLoading = true;
-  try { const r = await fetch('./tv.json?v=20261221a'); tvDir = await r.json(); }
+  try { const r = await fetch('./tv.json?v=20261227a'); tvDir = await r.json(); }
   catch (e) { tvDir = null; $('#tvList').textContent = ''; $('#tvEmpty').textContent = 'The channel list couldn\'t be loaded.'; $('#tvEmpty').hidden = false; }
   tvDirLoading = false;
   buildCats(); buildList();
@@ -586,7 +586,20 @@ function renderTvBits() {
 
 // ---- TV on / off buttons (host): TV icon beside the Jam Session pill; "Exit TV" at the top of the channel list ----
 $('#tvBtn').innerHTML = ICONS.tv + '<span>TV Mode</span>';
-$('#tvBtn').addEventListener('click', () => { if (isOwner()) act({ type: 'TV', on: true }); });
+$('#tvBtn').addEventListener('click', () => { if (isOwner()) { act({ type: 'TV', on: true }); tvAutoStart(); } });
+// Turning TV on starts a channel right away: the host's first favorite (in star order) if it still exists, else the
+// list's first channel. Waits for the channel list if it isn't loaded yet.
+async function tvAutoStart() {
+  if (!tvDir) { await loadDir(); for (let i = 0; i < 40 && !tvDir && tvDirLoading; i++) await new Promise(r => setTimeout(r, 100)); }
+  const g = S.game;
+  if (!tvDir || !g.tv || g.tv.ch || !isOwner()) return;
+  const lists = myLists().flatMap(l => l.ch.filter(x => Array.isArray(x) && typeof x[0] === 'string' && httpsUrl(x[2], 2000)).map(x => [x[0], 'MyTV', httpsUrl(x[1]) ? x[1] : '', [x[2]]]));
+  const all = [...myTv().map(c => [c.n, 'MyTV', '', [c.u]]), ...lists, ...tvDir.ch];
+  let c = null;
+  for (const n of myFavs()) { c = all.find(x => x[0] === n); if (c) break; }
+  c = c || tvDir.ch[0];
+  if (c) act({ type: 'CHANNEL', ch: { n: c[0], k: c[1], l: c[2], u: c[3] } });
+}
 $('#tvExit').innerHTML = ICONS.jam + '<span>Exit TV</span>';
 // ---- Hide sidebar (personal, wide windows): only the TV picture. H toggles it for good. While hidden, the mouse at
 // the far left edge slides the sidebar in over the picture (a "peek"); it slides away when the mouse leaves it.
