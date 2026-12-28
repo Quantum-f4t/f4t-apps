@@ -736,6 +736,27 @@ let yt = null, ytReady = false, loadedId = null, lastCmd = 0, lastSeek = 0, notP
 // loadAt: when the current song was handed to YouTube (a loading song must be left alone: re-seeking restarts the load)
 // driftGap: wait between catch-up jumps; it grows when jumps keep stalling (slow connection), back to 4 s otherwise
 let loadAt = 0, driftGap = 4000, bufGap = 6000;
+// ---- Catching up on a slow connection ----
+// Jumping to the room's time lands where nothing is downloaded yet: the player loads again, is behind again when it
+// plays, jumps again... and on a slow line never plays at all. So:
+//  - a little behind (1-10 s): play a bit faster (1.25x / 1.5x) until caught up: no jump, nothing downloaded twice;
+//  - far behind: jump AHEAD of the room by the time this player needs to restart after a jump (seekCost, measured on
+//    every jump), so it lands in sync once it has loaded;
+//  - stuck loading: re-kick it where it is, not further on.
+let ytRate = 1, seekCost = 1.5, seekT0 = 0, catchAt = 0;
+const seekLead = () => Math.min(8, Math.max(0.5, seekCost * 1.1));
+function setRate(r) {   // the closest speed YouTube offers at or under r; false = it can't go faster
+  let rates = [1];
+  try { rates = (yt.getAvailablePlaybackRates && yt.getAvailablePlaybackRates()) || [1]; } catch {}
+  const pick = Math.max(1, ...rates.filter(x => x <= r));
+  if (pick !== ytRate) { ytRate = pick; try { yt.setPlaybackRate(pick); } catch {} }
+  return pick > 1 || r === 1;
+}
+function catchSeek(now) {   // jump ahead of the room by this player's restart time
+  lastSeek = now; seekT0 = now; catchAt = now; setRate(1);
+  const to = expected() + seekLead();
+  cmd(() => { yt.seekTo(to, true); yt.playVideo(); });
+}
 const YS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
 window.onYouTubeIframeAPIReady = () => {
@@ -822,32 +843,47 @@ function syncPlayer(jumped = false) {
   if (item.id !== loadedId) {
     loadedId = item.id; loadAt = performance.now(); driftGap = 4000; bufGap = 6000;
     if (iCanControl()) setTimeout(() => { const it = curItem(); if (it && it.id === item.id) getPreviews(it.id); }, 3000);   // timeline previews
-    const opts = { videoId: item.id, startSeconds: Math.max(0, expected()) };
+    // joining mid-song: start a little ahead, where the room will be once this player has loaded (songs from the
+    // start stay at 0:00)
+    const mid = playing && expected() > 3;
+    const opts = { videoId: item.id, startSeconds: Math.max(0, expected() + (mid ? seekLead() : 0)) };
+    if (mid) seekT0 = performance.now();
+    ytRate = 0;   // (the next setRate applies: back to normal speed for the new song)
     cmd(() => (playing ? yt.loadVideoById(opts) : yt.cueVideoById(opts)));
     return;
   }
   const st = ytState(), now = performance.now();
   if (playing) {
     if (jumped && (st === YS.PLAYING || st === YS.BUFFERING || st === YS.PAUSED)) {
-      lastSeek = now; cmd(() => yt.seekTo(expected(), true));
+      lastSeek = now; setRate(1); cmd(() => yt.seekTo(expected(), true));
     } else if (st === YS.PLAYING && S.game.hold != null && S.game.hold === item.k) {
       // the room waits for everyone to start this song: no catching up now (a song restarted while it was playing
       // goes back to its start first)
       if (yt.getCurrentTime() > 4) { if (now - lastSeek > 1500) { lastSeek = now; cmd(() => yt.seekTo(expected(), true)); } }
       else heldStarted(item.k);
     } else if (st === YS.PLAYING) {
-      const drift = Math.abs(yt.getCurrentTime() - expected());
-      if (drift > 2 && now - lastSeek > driftGap) {
-        // jumping again soon after the last jump = this connection can't keep up: wait longer each time (max 30 s),
-        // or every jump restarts the download and the video never plays
+      const diff = expected() - yt.getCurrentTime();   // > 0 = behind the room
+      // ahead: back is already downloaded, a jump is cheap (right after a jump ahead that loaded faster than expected:
+      // fix it at once, from 1 s ahead)
+      const fixAhead = now - catchAt < 15000 && now - lastSeek > 1500 && diff < -1;
+      if (fixAhead || (diff < -2 && now - lastSeek > driftGap)) {
+        lastSeek = now; setRate(1); cmd(() => yt.seekTo(expected(), true));
+      } else if (diff > 1 && diff <= 10 && setRate(diff > 2 ? 1.5 : 1.25)) {
+        // a little behind: catching up by playing faster (see above)
+      } else if (diff > 2 && now - lastSeek > driftGap) {
+        // far behind (or no faster speed): jump ahead. Jumping again soon after = this connection can't keep up:
+        // wait longer each time (max 30 s), or every jump restarts the download and the video never plays
         driftGap = now - lastSeek < 20000 ? Math.min(driftGap * 2, 30000) : 4000;
-        lastSeek = now; cmd(() => yt.seekTo(expected(), true));
-      }
+        catchSeek(now);
+      } else if (diff < 0.3) setRate(1);
     } else if (st !== YS.BUFFERING && st !== YS.ENDED && now - lastCmd > 1500 && (st !== YS.UNSTARTED || now - loadAt > 4000)) {
-      // (a new song stays UNSTARTED while it loads: don't kick it during its first 4 s)
-      cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
+      // stopped while the room plays (a new song stays UNSTARTED while it loads: don't kick it during its first 4 s)
+      const diff = expected() - (st === YS.UNSTARTED ? 0 : yt.getCurrentTime());
+      if (diff > 2) catchSeek(now);
+      else cmd(() => { if (diff < -2) yt.seekTo(expected(), true); yt.playVideo(); });
     }
   } else {
+    if (ytRate > 1) setRate(1);
     if (st === YS.PLAYING || st === YS.BUFFERING) cmd(() => yt.pauseVideo());
     // seekTo on a cued/unstarted video would start it, so only adjust a paused one
     else if (st === YS.PAUSED && Math.abs(yt.getCurrentTime() - expected()) > 1.5) cmd(() => yt.seekTo(expected(), true));
@@ -919,6 +955,10 @@ function onYtState(e) {
   // again, and the tap is lost (the timeline ▶ always worked, the big one only sometimes).
   if ((st === YS.PLAYING || st === YS.BUFFERING) && !S.game.playing && !hostGone() && !S.game.tv
       && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
+  if (st === YS.PLAYING && seekT0) {   // how long this player takes to play again after a jump (for seekLead)
+    const c = (performance.now() - seekT0) / 1000; seekT0 = 0;
+    if (c < 20) seekCost = seekCost * 0.5 + c * 0.5;
+  }
   if (st === YS.PLAYING) {
     if (item && S.game.hold != null && S.game.hold === item.k && yt.getCurrentTime() < 4) heldStarted(item.k);
     ytCaptions();
@@ -2557,7 +2597,9 @@ setInterval(() => {
   if (st === YS.PLAYING) bufGap = 6000;
   if (bufSince && now - bufSince > bufGap && now - lastCmd > bufGap) {
     bufSince = now; bufGap = Math.min(bufGap * 2, 30000);
-    cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); });
+    // re-kick it where it is (jumping further on would throw away what it has loaded); far behind: jump ahead
+    if (expected() - yt.getCurrentTime() > 10) catchSeek(now);
+    else { const here = yt.getCurrentTime(); cmd(() => { yt.seekTo(here, true); yt.playVideo(); }); }
   }
   // subtitles: open the frame only once YouTube's title bar has gone (see ccOpen)
   if (st === YS.PLAYING) { if (!ytPlayingAt) ytPlayingAt = now; } else ytPlayingAt = 0;
