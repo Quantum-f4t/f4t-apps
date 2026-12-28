@@ -1808,14 +1808,17 @@ function showTip(anchor, title, id, verb, onIt = false) {
   }
   placeTip(anchor, 30, onIt);
 }
-// onIt (song rows): the card sits ON the hovered row (its top at the row's top), so it never covers another song
+// onIt (song rows): the card goes right under (or above) the hovered row, never over it (see placeTip)
 function placeTip(anchor, dx, onIt = false) {
   byTip.hidden = false; tipAnchor = anchor;
   const r = anchor.getBoundingClientRect(), w = byTip.offsetWidth, hh = byTip.offsetHeight;
   // wide things (song rows): a little in from the left edge; small ones (icons, buttons): centred over them
   const x = r.width < 80 ? r.left + r.width / 2 - w / 2 : r.left + dx;
   byTip.style.left = Math.max(6, Math.min(innerWidth - w - 6, x)) + 'px';
-  const top = onIt ? r.top : r.top - hh - 6 >= 4 ? r.top - hh - 6 : r.bottom + 6;
+  // song rows (onIt): right UNDER the hovered row, touching it (or right above it at the bottom of the window), never
+  // over it: the row's own buttons (skip, play next, remove) stay visible and clickable
+  const top = onIt ? (r.bottom + 2 + hh <= innerHeight - 4 ? r.bottom + 2 : r.top - hh - 2)
+    : r.top - hh - 6 >= 4 ? r.top - hh - 6 : r.bottom + 6;
   byTip.style.top = Math.max(4, Math.min(innerHeight - hh - 4, top)) + 'px';
 }
 const nameFrame = id => {
