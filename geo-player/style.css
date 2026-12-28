@@ -1057,3 +1057,12 @@ li.dragging, .tv-row.dragging { position: relative; z-index: 5; background: var(
 .bk-note i { font-style: normal; color: var(--text); white-space: nowrap; }
 .bk-note.show { max-height: 60px; opacity: 1; transform: none; margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .bk-btn.done, .bk-btn.done svg { animation: none; stroke-dashoffset: 0; } .bk-note { transition: none; } }
+
+/* Narrow controls bar (square / tall videos): the timeline on its own full-width line above the buttons (fitSeek) */
+@media (min-width: 641px) {
+  body.seek-stack .panel-player { flex-wrap: wrap; row-gap: 4px; }
+  body.seek-stack .panel-player .seek { order: 0; flex-basis: 100%; }
+  body.seek-stack .panel-player .votes { margin-left: auto; }
+  /* the regular view: the video leaves room for the taller controls */
+  body.seek-stack:not(.full) .stage { --vw: min(var(--avail), calc((100vh - 136px) * var(--ar))); }
+}

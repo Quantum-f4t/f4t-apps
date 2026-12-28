@@ -1956,6 +1956,23 @@ function placeControls() {
   else if (!inside && pp.parentElement === $('#video')) $('#video').after(pp);
 }
 wideMq.addEventListener('change', placeControls);
+// A narrow controls bar (square / 4:3 / Short videos: the bar is only as wide as the video, 480px at least) left the
+// timeline a few pixels wide, too small to click a spot. Then the timeline gets its own full-width line above the
+// buttons (body.seek-stack). Back on one line once there's room for a 300px timeline beside the buttons.
+const SEEK_MIN = 240, SEEK_BACK = 300;
+function fitSeek() {
+  const pp = document.querySelector('.panel-player'), sk = pp && pp.querySelector('.seek');
+  if (!pp || !sk || !pp.offsetWidth || !wideMq.matches) { document.body.classList.remove('seek-stack'); return; }
+  const stacked = document.body.classList.contains('seek-stack');
+  if (!stacked) { if (sk.offsetWidth < SEEK_MIN) document.body.classList.add('seek-stack'); return; }
+  const cs = getComputedStyle(pp), gap = parseFloat(cs.columnGap) || 8;
+  const kids = [...pp.querySelectorAll(':scope > *, :scope > .controls > *')].filter(el => el !== sk && el.className !== 'controls' && el.offsetWidth);
+  const others = kids.reduce((n, el) => n + el.offsetWidth + gap, 0);
+  const inner = pp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  if (inner - others >= SEEK_BACK) document.body.classList.remove('seek-stack');
+}
+new ResizeObserver(fitSeek).observe(document.querySelector('.panel-player'));
+wideMq.addEventListener('change', fitSeek);
 function applyFull(on) {
   document.body.classList.toggle('full', on);
   // big video: the controls bar goes inside the video (bottom, shown on hover); back under it in the regular view
