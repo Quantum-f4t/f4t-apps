@@ -364,11 +364,14 @@ function applyAction(a, fromId) {
 // most, the clock runs from where the owner's own player is and the waiting copies all play from there together.
 // Someone whose player never started in time (broken player, very slow line) isn't waited for on the next songs
 // (holdMissed) until they report in time again, so one bad connection doesn't add 10 s of silence to every song.
-const HOLD_MAX = 10000;
+// The ready copies don't wait long for the others: HOLD_GRACE after the first one is ready (waiting for the slowest
+// put a 3 s spinner on every song change for everyone else). A copy up to ~1 s late stays inside the drift allowance.
+const HOLD_MAX = 10000, HOLD_GRACE = 1200;
+let holdFirst = 0;
 let holdAt = 0, holdReady = new Set(), startedSent = null, holdPaused = null, holdMissed = new Set();
 function startHold() {
   S.game.hold = S.game.cur; S.game.holdN = (S.game.holdN || 0) + 1;   // holdN: the same song can be restarted again
-  holdAt = performance.now(); holdReady = new Set();
+  holdAt = performance.now(); holdReady = new Set(); holdFirst = 0;
 }
 function holdTick() {
   const g = S.game;
@@ -376,9 +379,11 @@ function holdTick() {
   const item = curItem();
   const people = everyone(), need = people.filter(p => !holdMissed.has(p.id) || p.id === S.me.id);
   const all = need.every(p => holdReady.has(p.id));
-  const late = performance.now() - holdAt > HOLD_MAX;
+  if (holdReady.size && !holdFirst) holdFirst = performance.now();
+  const timedOut = performance.now() - holdAt > HOLD_MAX;   // nobody/someone never started: don't wait for them next time
+  const late = timedOut || (holdFirst && performance.now() - holdFirst > HOLD_GRACE);
   if (!item || item.k !== g.hold || !g.playing || all || late) {
-    if (late) people.forEach(p => { if (!holdReady.has(p.id)) holdMissed.add(p.id); });
+    if (timedOut) people.forEach(p => { if (!holdReady.has(p.id)) holdMissed.add(p.id); });
     const st = ytState();
     const mine = item && loadedId === item.id && (st === YS.PLAYING || st === YS.PAUSED) ? yt.getCurrentTime() : tl.pos;
     g.hold = null; setTimeline(Math.max(0, Math.min(mine, 8)));
@@ -841,7 +846,10 @@ function syncPlayer(jumped = false) {
     if (holdPaused === item.k && S.game.hold === item.k) { if (st === YS.PAUSED) return; }   // waiting at the start line
     else {   // the room starts (or moved on): go
       const was = holdPaused; holdPaused = null;
-      if (was === item.k && st === YS.PAUSED) { lastSeek = now; cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); }); return; }
+      if (was === item.k && st === YS.PAUSED) {   // (a seek re-buffers: only when it's really off)
+        const off = Math.abs(yt.getCurrentTime() - expected()) > 1;
+        lastSeek = now; cmd(() => { if (off) yt.seekTo(expected(), true); yt.playVideo(); }); return;
+      }
     }
   } else if (!playing) holdPaused = null;
   if (playing) {

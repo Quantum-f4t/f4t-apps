@@ -1060,9 +1060,9 @@ li.dragging, .tv-row.dragging { position: relative; z-index: 5; background: var(
 
 /* Narrow controls bar (square / tall videos): the timeline on its own full-width line above the buttons (fitSeek) */
 @media (min-width: 641px) {
-  body.seek-stack .panel-player { flex-wrap: wrap; row-gap: 4px; }
+  body.seek-stack .panel-player { flex-wrap: wrap; row-gap: 12px; }
   body.seek-stack .panel-player .seek { order: 0; flex-basis: 100%; }
   body.seek-stack .panel-player .votes { margin-left: auto; }
   /* the regular view: the video leaves room for the taller controls */
-  body.seek-stack:not(.full) .stage { --vw: min(var(--avail), calc((100vh - 136px) * var(--ar))); }
+  body.seek-stack:not(.full) .stage { --vw: min(var(--avail), calc((100vh - 144px) * var(--ar))); }
 }
