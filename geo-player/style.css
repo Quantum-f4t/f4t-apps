@@ -667,7 +667,10 @@ body.tv.is-playing .video:not(:hover) .tv-badge { opacity: .35; }
 @media (max-width: 640px) {
   body.tv .now, body.tv .panel-queue { display: none; }
   body.tv .tv-dir { order: 5; max-height: 70vh; }
+  body.tv.tv-guest .tv-dir { display: none; }   /* guests can't pick a channel: picture + Watching only */
 }
+/* guests (not host / co-host): the list is read-only, no search / paste a link / MyTV */
+body.tv-guest #tvSearch, body.tv-guest #tvAdd, body.tv-guest #tvImport { display: none; }
 
 /* TV mode: personal subtitles switch (CC) in the controls bar, only in TV mode */
 .cc-btn { display: flex !important; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--icon); }

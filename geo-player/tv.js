@@ -11,6 +11,7 @@ const TS_SRC = 'https://cdn.jsdelivr.net/npm/mpegts.js@1.8.2/dist/mpegts.min.js'
 const tvOn = () => !!S.game.tv;
 const tvCh = () => (S.game.tv && S.game.tv.ch) || null;
 let tvVid = $('#tvVideo');   // replaced by a fresh <video> on every channel switch (freshVideo)
+let tvGuestWas = null;   // (renderTv: guest view of the directory, see body.tv-guest)
 let tvSoundOn = false, tvHls = null, tvTs = null, tvTries = [], tvKey = '', tvTry = 0, tvState = 'idle', tvDir = null, tvDirLoading = false, tvCat = 'All';
 
 // ---- owner: TV actions (called from applyAction) ----
@@ -250,7 +251,7 @@ async function loadDir() {
 function buildCats() {
   const box = $('#tvCats'), keep = box.scrollLeft; box.textContent = '';   // (rebuilding mustn't jump back to the start)
   if (!tvDir) { catArrows(); return; }
-  ['All', 'MyTV', ...tvDir.cats].forEach(c => {
+  ['All', ...(iCanControl() ? ['MyTV'] : []), ...tvDir.cats].forEach(c => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'tv-cat' + (c === tvCat ? ' on' : ''); b.textContent = c;
     b.addEventListener('click', () => { tvCat = c; buildCats(); buildList(); });
     box.append(b);
@@ -565,6 +566,13 @@ function renderTv() {
   const lk = (ch ? ch.n + '|' + ch.u[0] : '') + '#' + (Array.isArray(S.game.tvFav) ? S.game.tvFav.join('|') : '');
   if (lk !== tvListKey && !document.querySelector('.tv-rename')) { tvListKey = lk; buildList(); }   // (not mid-rename)
   $('#tvDirHint').textContent = iCanControl() ? '' : 'Host & co‑hosts pick';
+  // guests can't change the channel: no search / paste-a-link / MyTV for them (phones: no channel list at all, CSS)
+  const guest = !iCanControl();
+  if (guest !== tvGuestWas) {
+    tvGuestWas = guest; document.body.classList.toggle('tv-guest', guest);
+    if (guest) { $('#tvSearch').value = ''; if (tvCat === 'MyTV') tvCat = 'All'; }
+    buildCats(); buildList();
+  }
   $('#tvExit').hidden = !(isOwner() && S.ready);
   renderTvBits();
 }
