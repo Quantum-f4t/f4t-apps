@@ -105,8 +105,10 @@ const djWord = () => (S.game.tv ? 'co‑host' : 'DJ');
 // DJs control the Jam Session and Trending music; the host's own playlists stay host-only
 const trendOn = () => plMode() && !!S.game.pl && S.game.pl.lid === TREND_LID;
 const djTurn = () => !plMode() || trendOn();
-const mayControl = id => (id === S.me.id && isOwner()) || (djTurn() && djs().includes(id));
-const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || (djTurn() && djs().includes(S.me.id)));
+// DJs control the music in EVERY mode, the host's playlists too (pick, play next, reorder, skip; adding and removing
+// stay refused there by the actions themselves). djTurn() only decides who gets the mode menu (Trending music).
+const mayControl = id => (id === S.me.id && isOwner()) || djs().includes(id);
+const iCanControl = () => S.ready && !!ownerId() && !hostGone() && (isOwner() || djs().includes(S.me.id));
 const iAmDj = () => S.ready && !isOwner() && !!ownerId() && !hostGone() && djs().includes(S.me.id);
 
 // Who did the last thing (shown under the title and as a short notice over the video): action -> code
@@ -249,14 +251,14 @@ function applyAction(a, fromId) {
       if (wasCur && !goTo(i)) { g.cur = null; g.playing = false; setTimeline(0); }
       break;
     }
-    case 'CLEAR': {                          // host or DJ: empty the whole queue (suggestions stay)
-      if (plMode() || !g.queue.length) return;
+    case 'CLEAR': {                          // HOST only: empty the whole queue (suggestions stay); DJs can't
+      if (fromId !== S.me.id || plMode() || !g.queue.length) return;
       g.queue = []; g.cur = null; g.playing = false; setTimeline(0);
       break;
     }
     case 'MOVE_NEXT': {                      // host or DJ: this song plays right after the current one
       const i = g.queue.findIndex(t => t.k === a.k), c = curIndex();
-      if (i < 0 || i === c || i === c + 1 || plMode()) return;
+      if (i < 0 || i === c || i === c + 1) return;   // (playlists too: it only changes the order)
       const [t] = g.queue.splice(i, 1);
       delete t.sk;                           // wanted next: no longer skipped
       g.queue.splice(curIndex() + 1, 0, t);   // (no song playing: it goes first)
@@ -357,11 +359,13 @@ function applyAction(a, fromId) {
 // ---- START HOLD: no more "the song starts 5 s in" ----
 // When a song starts, every copy loads it at its own speed; the room's clock used to run from the click, so a slow
 // player started late and jumped in at 0:05. Now the owner holds the clock at 0:00 (game.hold = the song's key)
-// while the players load and start; each copy says STARTED when its YouTube plays it. When everyone here has
-// started, or after 6 s at most, the clock runs from where the owner's own player is (so a copy that is a moment
-// ahead stays within the 2 s drift allowance). Players are never paused for it: only the clock waits.
-const HOLD_MAX = 6000;
-let holdAt = 0, holdReady = new Set(), startedSent = null;
+// while the players load and start; each copy says STARTED when its YouTube plays it, then WAITS at the start line
+// (paused at ~0:00, holdPaused) so a fast copy doesn't run ahead. When everyone here has started, or after 10 s at
+// most, the clock runs from where the owner's own player is and the waiting copies all play from there together.
+// Someone whose player never started in time (broken player, very slow line) isn't waited for on the next songs
+// (holdMissed) until they report in time again, so one bad connection doesn't add 10 s of silence to every song.
+const HOLD_MAX = 10000;
+let holdAt = 0, holdReady = new Set(), startedSent = null, holdPaused = null, holdMissed = new Set();
 function startHold() {
   S.game.hold = S.game.cur; S.game.holdN = (S.game.holdN || 0) + 1;   // holdN: the same song can be restarted again
   holdAt = performance.now(); holdReady = new Set();
@@ -370,12 +374,20 @@ function holdTick() {
   const g = S.game;
   if (!isOwner() || g.hold == null) return;
   const item = curItem();
-  const all = everyone().every(p => holdReady.has(p.id));
-  if (!item || item.k !== g.hold || !g.playing || all || performance.now() - holdAt > HOLD_MAX) {
-    const mine = item && loadedId === item.id && ytState() === YS.PLAYING ? yt.getCurrentTime() : tl.pos;
+  const people = everyone(), need = people.filter(p => !holdMissed.has(p.id) || p.id === S.me.id);
+  const all = need.every(p => holdReady.has(p.id));
+  const late = performance.now() - holdAt > HOLD_MAX;
+  if (!item || item.k !== g.hold || !g.playing || all || late) {
+    if (late) people.forEach(p => { if (!holdReady.has(p.id)) holdMissed.add(p.id); });
+    const st = ytState();
+    const mine = item && loadedId === item.id && (st === YS.PLAYING || st === YS.PAUSED) ? yt.getCurrentTime() : tl.pos;
     g.hold = null; setTimeline(Math.max(0, Math.min(mine, 8)));
-    g.version += 1; render(); broadcastState(); saveQueue();
+    g.version += 1; render(); broadcastState(); saveQueue(); syncPlayer();
   }
+}
+function waitAtStart(item) {   // this copy is ready: wait paused at the start until the room starts (START HOLD)
+  if (S.game.hold !== item.k || holdPaused === item.k) return;
+  holdPaused = item.k; cmd(() => yt.pauseVideo());
 }
 function heldStarted(k) {   // this copy's YouTube is playing the held song from its start
   const n = S.game.holdN || 0, tag = k + ':' + n;
@@ -458,7 +470,7 @@ addEventListener('free4talk:message', e => {
       if (djs().includes(from) && !S.game.tv && (typeof data.rg !== 'string' || TREND_CHARTS.some(c => c[0] === data.rg)))
         loadTrending({ play: trendOn() ? S.game.playing : true, region: typeof data.rg === 'string' ? data.rg : undefined, by: from });
     }
-    else if (data.type === 'STARTED') { if (S.game.hold != null && data.k === S.game.hold && data.n === S.game.holdN) { holdReady.add(from); holdTick(); } }
+    else if (data.type === 'STARTED') { if (S.game.hold != null && data.k === S.game.hold && data.n === S.game.holdN) { holdReady.add(from); holdMissed.delete(from); holdTick(); } }
     else applyAction(data, from);
     return;
   }
@@ -825,6 +837,13 @@ function syncPlayer(jumped = false) {
     return;
   }
   const st = ytState(), now = performance.now();
+  if (playing && holdPaused != null) {
+    if (holdPaused === item.k && S.game.hold === item.k) { if (st === YS.PAUSED) return; }   // waiting at the start line
+    else {   // the room starts (or moved on): go
+      const was = holdPaused; holdPaused = null;
+      if (was === item.k && st === YS.PAUSED) { lastSeek = now; cmd(() => { yt.seekTo(expected(), true); yt.playVideo(); }); return; }
+    }
+  } else if (!playing) holdPaused = null;
   if (playing) {
     if (jumped && (st === YS.PLAYING || st === YS.BUFFERING || st === YS.PAUSED)) {
       lastSeek = now; cmd(() => yt.seekTo(expected(), true));
@@ -832,7 +851,7 @@ function syncPlayer(jumped = false) {
       // the room waits for everyone to start this song: no catching up now (a song restarted while it was playing
       // goes back to its start first)
       if (yt.getCurrentTime() > 4) { if (now - lastSeek > 1500) { lastSeek = now; cmd(() => yt.seekTo(expected(), true)); } }
-      else heldStarted(item.k);
+      else { heldStarted(item.k); waitAtStart(item); }
     } else if (st === YS.PLAYING) {
       const drift = Math.abs(yt.getCurrentTime() - expected());
       if (drift > 2 && now - lastSeek > driftGap) {
@@ -911,14 +930,14 @@ function onYtState(e) {
     markJoined();
     return;
   }
-  if (S.game.playing && st === YS.PAUSED && performance.now() - joinedAt < 1500) { cmd(() => yt.playVideo()); return; }
+  if (S.game.playing && st === YS.PAUSED && performance.now() - joinedAt < 1500 && !(item && holdPaused === item.k)) { cmd(() => yt.playVideo()); return; }
   // A tap on the video itself (the big ▶ on a song that was only loaded, never started) starts the music for everyone.
   // YouTube reports BUFFERING first: act on it right away, or the next sync sees "paused for everyone" and pauses it
   // again, and the tap is lost (the timeline ▶ always worked, the big one only sometimes).
   if ((st === YS.PLAYING || st === YS.BUFFERING) && !S.game.playing && !hostGone() && !S.game.tv
       && performance.now() - lastCmd > 1000 && iCanControl()) act({ type: 'PLAY' });
   if (st === YS.PLAYING) {
-    if (item && S.game.hold != null && S.game.hold === item.k && yt.getCurrentTime() < 4) heldStarted(item.k);
+    if (item && S.game.hold != null && S.game.hold === item.k && yt.getCurrentTime() < 4) { heldStarted(item.k); waitAtStart(item); }
     ytCaptions();
     if (isOwner() && item && !item.title && titleAsked !== item.k) {
       const t = (yt.getVideoData && yt.getVideoData().title) || '';
@@ -1634,6 +1653,7 @@ function renderMode() {
   renderUndo();
   b.title = host ? 'Switch between the Jam Session and your playlists'
     : dj ? (trendOn() ? 'Trending music: you can pick and skip songs too' : 'Jam Session · as a DJ you can start Trending music')
+    : pl && iAmDj() ? 'The host is playing a playlist: as a DJ you can pick what plays, not remove songs'
     : pl ? 'The host is playing a playlist: just listen and like' : 'Jam Session: DJs add songs, everyone suggests';
   $('#shuffleBtn').hidden = !(pl && host);
   $('#shuffleBtn').classList.toggle('on', !!(pl && S.game.pl && S.game.pl.shuffle));
@@ -1737,10 +1757,18 @@ function showToast(L) {
 // ---- Hover card: the full title (when it's cut off) + who added / suggested the song (while they're here) ----
 // Our own bubble instead of the browser tooltip: it wraps long titles and always stays inside the app window.
 const byTip = document.createElement('div'); byTip.className = 'by-tip'; byTip.hidden = true; document.body.append(byTip);
-let byTipKey = '';
-function hideBy() { byTip.hidden = true; }
+let byTipKey = '', tipAnchor = null;
+function hideBy() { byTip.hidden = true; tipAnchor = null; }
+// The card goes the moment the mouse is off the thing it describes: gaps between rows, the empty part of the list,
+// a row redrawn under the mouse, the mouse leaving the app (before, only leaving the whole list hid it).
+document.addEventListener('pointermove', e => {
+  if (byTip.hidden || !tipAnchor) return;
+  if (!tipAnchor.isConnected || !tipAnchor.contains(e.target)) { if (tipAnchor === $('#upBtn') || tipAnchor === $('#downBtn')) voteHover = 0; hideBy(); }
+}, { capture: true, passive: true });
+document.documentElement.addEventListener('pointerleave', () => { voteHover = 0; hideBy(); });
+addEventListener('blur', () => { voteHover = 0; hideBy(); });
 const cutOff = el => !!el && el.scrollWidth > el.clientWidth + 1;
-function showTip(anchor, title, id, verb) {
+function showTip(anchor, title, id, verb, onIt = false) {
   const who = id && everyone().some(p => p.id === id) ? id : null;
   if (!title && !who) { hideBy(); return; }
   const key = title + '|' + (who || '') + '|' + verb;
@@ -1755,15 +1783,16 @@ function showTip(anchor, title, id, verb) {
       byTip.append(row);
     }
   }
-  placeTip(anchor, 30);
+  placeTip(anchor, 30, onIt);
 }
-function placeTip(anchor, dx) {
-  byTip.hidden = false;
+// onIt (song rows): the card sits ON the hovered row (its top at the row's top), so it never covers another song
+function placeTip(anchor, dx, onIt = false) {
+  byTip.hidden = false; tipAnchor = anchor;
   const r = anchor.getBoundingClientRect(), w = byTip.offsetWidth, hh = byTip.offsetHeight;
   // wide things (song rows): a little in from the left edge; small ones (icons, buttons): centred over them
   const x = r.width < 80 ? r.left + r.width / 2 - w / 2 : r.left + dx;
   byTip.style.left = Math.max(6, Math.min(innerWidth - w - 6, x)) + 'px';
-  const top = r.top - hh - 6 >= 4 ? r.top - hh - 6 : r.bottom + 6;
+  const top = onIt ? r.top : r.top - hh - 6 >= 4 ? r.top - hh - 6 : r.bottom + 6;
   byTip.style.top = Math.max(4, Math.min(innerHeight - hh - 4, top)) + 'px';
 }
 const nameFrame = id => {
@@ -1801,7 +1830,7 @@ function showVoters(btn, v) {
   $(sel).addEventListener('mouseenter', () => { voteHover = v; showVoters($(sel), v); });
   $(sel).addEventListener('mouseleave', () => { voteHover = 0; hideBy(); });
 });
-const rowTip = (li, t, verb) => { if (sortingNow) return; const nm = li.querySelector('.name'); showTip(li, t && cutOff(nm) ? titleOf(t) : '', t && t.by, verb); };
+const rowTip = (li, t, verb) => { if (sortingNow) return; const nm = li.querySelector('.name'); showTip(li, t && cutOff(nm) ? titleOf(t) : '', t && t.by, verb, true); };
 $('#list').addEventListener('mouseover', e => {
   const li = e.target.closest('li'); if (!li) return;
   rowTip(li, S.game.queue.find(x => x.k === Number(li.dataset.k)), 'Added by');
@@ -2017,6 +2046,8 @@ function render() {
                      : 'Trending music is on: just listen and enjoy. Likes still count!')
     : isOwner()
     ? 'Your playlist is on: only you change songs. Edit it on YouTube; switch back to the Jam Session at the top.'
+    : iCanControl()
+    ? 'The host is playing a playlist: as a DJ you can pick songs, play them next and reorder, but not remove them.'
     : 'The host is playing a playlist: just listen and enjoy. Likes still count!';
   $('#list').classList.toggle('pl', pl);
   $('#playBtn').innerHTML = playing ? ICONS.pause : ICONS.play;
@@ -2047,7 +2078,7 @@ function render() {
   $('#upBtn').disabled = $('#downBtn').disabled = !item || !S.ready || !ownerId() || hostGone();
   if (voteHover) { if (item) showVoters(voteHover > 0 ? $('#upBtn') : $('#downBtn'), voteHover); else hideBy(); }   // live while hovered
   $('#emptyList').hidden = g.queue.length > 0;
-  $('#clearBtn').hidden = !canAct || pl || g.queue.length < 2;
+  $('#clearBtn').hidden = !canAct || !isOwner() || pl || g.queue.length < 2;   // host only
   { // phones: the fold button's label (song count, waiting suggestions)
     const n = g.queue.length, ns = suggs().length;
     $('#qToggleTxt').textContent = `Queue · ${n} song${n === 1 ? '' : 's'}` + (ns ? ` · ${ns} suggestion${ns === 1 ? '' : 's'}` : '');
@@ -2474,7 +2505,8 @@ setInterval(() => {
   // The browser may refuse to start sound until this person taps the video once.
   // Until then the video itself takes taps (no shield) and a hint is shown.
   const shouldPlay = item && S.game.playing && !hostGone();
-  if (shouldPlay && st !== YS.PLAYING && st !== YS.BUFFERING) { if (!notPlayingSince) notPlayingSince = now; }
+  const atStart = !!item && holdPaused === item.k && st === YS.PAUSED;   // waiting for the others (START HOLD): not a block
+  if (shouldPlay && st !== YS.PLAYING && st !== YS.BUFFERING && !atStart) { if (!notPlayingSince) notPlayingSince = now; }
   else notPlayingSince = 0;
   // Refused to start with sound: start it muted instead (browsers allow that), in sync, and ask for one tap.
   // Someone who already tapped has the browser's permission: a song that's slow to start is just loading, so wait
